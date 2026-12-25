@@ -19,12 +19,11 @@ class LiveWatcherService(QObject):
         return self.lib.parse_character_data_live()
 
     def start(self, callback: Callable):
-        if self.lib.init_live():
-            self.callback = callback
-            self.timer.timeout.connect(callback)
-            self.timer.start(500)
-            return True
-        return False
+        """Raises a ParserError if attaching to the game fails."""
+        self.lib.init_live()
+        self.callback = callback
+        self.timer.timeout.connect(callback)
+        self.timer.start(500)
 
     def stop(self):
         self.timer.stop()

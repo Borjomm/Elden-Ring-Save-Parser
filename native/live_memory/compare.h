@@ -3,8 +3,22 @@
 #include <stdint.h>
 #include <windows.h>
 
-#define CSFD4VirtualMemoryFlagOffset 0x3D6C4B8
-#define GameDataManOffset 0x3D61F98
+// Instructions in the game's code that load the addresses we need. "??" matches any byte.
+// Unlike fixed offsets, these usually survive game updates. Each one has to match exactly once.
+// Both come from The Grand Archives cheat table (Elden-Ring-CT-TGA).
+#define GameDataManPattern "48 8B 05 ?? ?? ?? ?? 48 85 C0 74 05 48 8B 40 58 C3 C3"
+#define CSFD4VirtualMemoryFlagPattern "48 8B 3D ?? ?? ?? ?? 48 85 FF 74 ?? 48 8B 49"
+
+// Returned by init(), app/parser/adapter.py has a message for each of them
+typedef enum {
+    INIT_OK = 0,
+    INIT_GAME_NOT_FOUND = 1,
+    INIT_ANTICHEAT_RUNNING = 2,
+    INIT_ACCESS_DENIED = 3,
+    INIT_UNSUPPORTED_VERSION = 4,
+    INIT_GAME_NOT_READY = 5
+} InitResult;
+
 #define POOL_SIZE 1833375
 #define ANTICHEAT_NAME "EasyAntiCheat_EOS.exe"
 #define GAME_NAME "eldenring.exe"
@@ -37,6 +51,11 @@ typedef struct {
 
 
 const StaticBlock ER_BLOCK_MAP[] = {
+    // Added by game version 2.7.2
+    {1252390, 13695000},     {1252391, 13696000},     {1252392, 13697000},     {1252393, 13698000},
+    {1252394, 13699000},     {1252395, 13700000},     {1252397, 13701000},     {1252398, 13702000},
+    {1252399, 13703000},
+
     {1045540, 6223000},     {1053587, 8495000},     {1057609, 9631000},     {1061632, 10767000},
     {2044374, 380000},     {2047415, 892000},     {2050477, 1404000},     {2052402, 1660000},
     {2053568, 5465000},     {2054550, 10780000},     {2055554, 6589000},     {2056465, 9110000},
@@ -3020,7 +3039,7 @@ const StaticBlock ER_BLOCK_MAP[] = {
 
 };
 
-const int ER_BLOCK_COUNT = 11920;
+const int ER_BLOCK_COUNT = sizeof(ER_BLOCK_MAP) / sizeof(ER_BLOCK_MAP[0]);
 bool INIT = false;
 HANDLE HPROCESS;
 uintptr_t HANDLE_BASE;

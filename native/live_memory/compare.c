@@ -1,6 +1,8 @@
 #include <windows.h>
 #include <tlhelp32.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <stddef.h>
 #include <string.h>
 #include <stdbool.h>
 #include <immintrin.h>
@@ -83,23 +85,118 @@ bool get_flags(HANDLE hProcess, uintptr_t poolBase) {
     return false;
 }
 
-__declspec(dllexport) bool init() {
+#define MAX_PATTERN_SIZE 32
+#define READ_CHUNK_SIZE 0x100000
+
+typedef struct {
+    uint8_t bytes[MAX_PATTERN_SIZE];
+    bool is_wildcard[MAX_PATTERN_SIZE];
+    size_t size;
+} Pattern;
+
+static Pattern parse_pattern(const char* text) {
+    Pattern pattern = {0};
+    while (*text && pattern.size < MAX_PATTERN_SIZE) {
+        if (*text == ' ') { text++; continue; }
+        if (*text == '?') pattern.is_wildcard[pattern.size] = true;
+        else pattern.bytes[pattern.size] = (uint8_t)strtoul(text, NULL, 16);
+        pattern.size++;
+        text += 2;
+    }
+    return pattern;
+}
+
+// Counts the matches and writes the position of the last one
+static int find_pattern(const uint8_t* data, size_t size, const Pattern* pattern, size_t* position) {
+    int matches = 0;
+    for (size_t i = 0; i + pattern->size <= size; i++) {
+        size_t j = 0;
+        while (j < pattern->size && (pattern->is_wildcard[j] || data[i + j] == pattern->bytes[j])) j++;
+        if (j == pattern->size) {
+            *position = i;
+            matches++;
+        }
+    }
+    return matches;
+}
+
+// Finds a "mov reg, [rip+distance]" instruction in the game's code and returns the address that it reads.
+// Returns 0 unless there is exactly one match.
+static uintptr_t find_static_address(HANDLE h, uintptr_t base, const char* pattern_text) {
+    IMAGE_DOS_HEADER dos;
+    IMAGE_NT_HEADERS64 nt;
+    if (!ReadProcessMemory(h, (LPCVOID)base, &dos, sizeof(dos), NULL) || dos.e_magic != IMAGE_DOS_SIGNATURE) return 0;
+    if (!ReadProcessMemory(h, (LPCVOID)(base + dos.e_lfanew), &nt, sizeof(nt), NULL) || nt.Signature != IMAGE_NT_SIGNATURE) return 0;
+
+    Pattern pattern = parse_pattern(pattern_text);
+    uintptr_t sections = base + dos.e_lfanew + offsetof(IMAGE_NT_HEADERS64, OptionalHeader) + nt.FileHeader.SizeOfOptionalHeader;
+    uintptr_t address = 0;
+    int matches = 0;
+
+    // The game has more than one .text section
+    for (int i = 0; i < nt.FileHeader.NumberOfSections; i++) {
+        IMAGE_SECTION_HEADER section;
+        if (!ReadProcessMemory(h, (LPCVOID)(sections + i * sizeof(section)), &section, sizeof(section), NULL)) return 0;
+        if (strncmp((const char*)section.Name, ".text", sizeof(section.Name)) != 0) continue;
+
+        size_t size = section.Misc.VirtualSize;
+        uintptr_t section_base = base + section.VirtualAddress;
+        uint8_t* code = (uint8_t*)calloc(size, 1);
+        if (!code) return 0;
+        // Read in chunks, so that one unreadable page does not lose the whole section
+        for (size_t offset = 0; offset < size; offset += READ_CHUNK_SIZE) {
+            size_t chunk = size - offset < READ_CHUNK_SIZE ? size - offset : READ_CHUNK_SIZE;
+            ReadProcessMemory(h, (LPCVOID)(section_base + offset), code + offset, chunk, NULL);
+        }
+
+        size_t position = 0;
+        int section_matches = find_pattern(code, size, &pattern, &position);
+        if (section_matches > 0) {
+            int32_t distance; // Counted from the end of the 7 byte instruction
+            memcpy(&distance, code + position + 3, sizeof(distance));
+            address = section_base + position + 7 + distance;
+        }
+        matches += section_matches;
+        free(code);
+    }
+
+    if (matches != 1) {
+        printf("[compare.dll] Expected one match for pattern %s, found %d.\n", pattern_text, matches);
+        return 0;
+    }
+    if (address < base || address >= base + nt.OptionalHeader.SizeOfImage) return 0;
+    return address;
+}
+
+__declspec(dllexport) int init() {
     // Finding eldenring.exe
-    if (INIT) {return true;}
+    printf("Initializing live view...\n");
+    if (INIT) {return INIT_OK;}
+    int result;
     DWORD ac_pid = get_pid(ANTICHEAT_NAME);
-    if (ac_pid) { printf("[compare.dll] Unable to initialize with Easy AntiCheat running.\n"); return false;}
+    if (ac_pid) { printf("[compare.dll] Unable to initialize with Easy AntiCheat running.\n"); return INIT_ANTICHEAT_RUNNING;}
     DWORD pid = get_pid(GAME_NAME);
-    if (!pid) { printf("[compare.dll] Game not found.\n"); return false; }
+    if (!pid) { printf("[compare.dll] Game not found.\n"); return INIT_GAME_NOT_FOUND; }
     HANDLE_BASE = get_module_base(pid, GAME_NAME);
+    printf("Game base located at address %p\n", (void*)HANDLE_BASE);
     HPROCESS = OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, FALSE, pid);
+    result = INIT_ACCESS_DENIED;
     if (!HPROCESS || !HANDLE_BASE) goto fail;
+    // Finding the static addresses
+    result = INIT_UNSUPPORTED_VERSION;
+    uintptr_t virtual_memory_flag = find_static_address(HPROCESS, HANDLE_BASE, CSFD4VirtualMemoryFlagPattern);
+    uintptr_t game_data_man = find_static_address(HPROCESS, HANDLE_BASE, GameDataManPattern);
+    if (!virtual_memory_flag || !game_data_man) goto fail;
+    printf("[compare.dll] CSFD4VirtualMemoryFlag at +0x%llX, GameDataMan at +0x%llX\n", virtual_memory_flag - HANDLE_BASE, game_data_man - HANDLE_BASE);
+    result = INIT_GAME_NOT_READY; // The pointers below are empty until the game has started up
     // Event parsing pointers and setup
-    uintptr_t v_mem_flag = read_ptr(HPROCESS, HANDLE_BASE + CSFD4VirtualMemoryFlagOffset);
+    uintptr_t v_mem_flag = read_ptr(HPROCESS, virtual_memory_flag);
+    if (!v_mem_flag) goto fail;
     POOL_BASE = read_ptr(HPROCESS, v_mem_flag + 0x28);
     if (!get_flags(HPROCESS, POOL_BASE)) goto fail;
     memcpy(PastFlags, EventFlags, POOL_SIZE);
     // Item parsing pointers
-    GAME_DATA_MAN = read_ptr(HPROCESS, HANDLE_BASE + GameDataManOffset);
+    GAME_DATA_MAN = read_ptr(HPROCESS, game_data_man);
     if (!GAME_DATA_MAN) goto fail;
     PLAYER_GAME_DATA = read_ptr(HPROCESS, GAME_DATA_MAN + 0x8);
     if (!PLAYER_GAME_DATA) goto fail;
@@ -108,11 +205,11 @@ __declspec(dllexport) bool init() {
     ALL_ITEMS = read_ptr(HPROCESS, GAME_DATA_MAN + 0x30);
 
     INIT = true;
-    return true;
+    return INIT_OK;
 fail:
     if (HPROCESS) CloseHandle(HPROCESS);
     HPROCESS = NULL;
-    return false;
+    return result;
 }
 
 __declspec(dllexport) void close() {

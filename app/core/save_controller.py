@@ -41,12 +41,13 @@ class SaveController:
             # 1. Stop watching file
             self.file_watcher.stop()
             # 2. Try to attach to Elden Ring memory
-            if self.live_watcher.start(self.automatic_parse):
+            try:
+                self.live_watcher.start(self.automatic_parse)
                 self.store.update_state(data_source = DataSource.LIVE_MEMORY)
                 self.automatic_parse(force_major=True)
                 return True
-            else:
-                self.store.update_state(last_error="Could not find Elden Ring process.", data_source = DataSource.NONE, attach_failed=True, memory_view_status=MemoryViewStatus.NONE)
+            except ParserError as e:
+                self.store.update_state(last_error=str(e), data_source = DataSource.NONE, attach_failed=True, memory_view_status=MemoryViewStatus.NONE)
                 return False
         else:
             # 1. Stop memory timer

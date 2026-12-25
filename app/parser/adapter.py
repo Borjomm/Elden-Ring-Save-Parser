@@ -11,6 +11,16 @@ class ParserError(Exception):
 class FileLockedError(ParserError):
     ...
 
+# What init() of the live memory DLL returns, see InitResult in native/live_memory/compare.h
+LIVE_INIT_OK = 0
+LIVE_INIT_ERRORS = {
+    1: "Could not find Elden Ring process.",
+    2: "Live mode does not work while Easy AntiCheat is running.",
+    3: "Could not open the Elden Ring process. If the game runs as administrator, this app has to as well.",
+    4: "This version of Elden Ring is not supported by live mode.",
+    5: "Elden Ring is still starting up, try again in a moment.",
+}
+
 class ParserAdapter:
     def __init__(self):
         self._lock = threading.RLock()
@@ -39,7 +49,7 @@ class ParserAdapter:
         except OSError as e:
             raise ImportError(f"Could not load the C parser library at '{LIVE_MEMORY_DLL_PATH}'. Please ensure it is compiled and in the correct location. Error: {e}")
         self.live_initialized = False
-        self._live_lib.init.restype = ctypes.c_bool
+        self._live_lib.init.restype = ctypes.c_int
         self._live_lib.close.restype = None
         self._live_lib.parse_character_data.argtypes = [ctypes.POINTER(CCharacterData)]
         self._live_lib.parse_character_data.restype = ctypes.c_bool
@@ -73,11 +83,15 @@ class ParserAdapter:
             self._update_data_save(filepath, character_slot, False)
             return self.update_cache(CCharacterData.from_buffer_copy(self.__temp))
 
-    def init_live(self) -> bool:
+    def init_live(self) -> None:
+        """Attaches to the game, raises a ParserError if that fails."""
         with self._lock:
-            if not self.live_initialized:
-                self.live_initialized = self._live_lib.init()
-            return self.live_initialized
+            if self.live_initialized:
+                return
+            result = self._live_lib.init()
+            if result != LIVE_INIT_OK:
+                raise ParserError(LIVE_INIT_ERRORS.get(result, f"Unknown live mode error: {result}"))
+            self.live_initialized = True
 
     def close_live(self) -> None:
         with self._lock:
@@ -87,8 +101,7 @@ class ParserAdapter:
 
     def parse_character_data_live(self) -> CharacterData:
         with self._lock:
-            if not self.init_live():
-                raise ParserError(f"Unable to initialize {LIVE_MEMORY_DLL_PATH}")
+            self.init_live()
             
             success = self._live_lib.parse_character_data(ctypes.byref(self.__temp))
             if success:
