@@ -24,12 +24,13 @@ class ExpandableItem(QStandardItem):
         self.ui_callback(self)
 
 class EventDisplayItem(ExpandableItem):
-    def __init__(self, ui_callback, dispatcher: EventBus, name: str, event_id: int):
+    def __init__(self, ui_callback, dispatcher: EventBus, name: str, event_id: int, dlc: bool):
         super().__init__(ui_callback, name)
         self.dispatcher = dispatcher
         self.setCheckable(False)
         self.setCheckState(Qt.CheckState.Unchecked)
         self.event_id = event_id
+        self.dlc = dlc
     
         self.dispatcher.subscribe(self.event_id, self.on_offset_changed)
 
@@ -79,15 +80,12 @@ class RegionItem(ExpandableItem):
 
 class BossItem(EventDisplayItem):
     def __init__(self, ui_callback, dispatcher: EventBus, boss_name: str, event_id: int, remembrance: bool, dlc: bool, wiki_link: str):
-        super().__init__(ui_callback, dispatcher, boss_name, event_id)
+        super().__init__(ui_callback, dispatcher, boss_name, event_id, dlc)
         self.remembrance = remembrance
-        self.dlc = dlc
         self.link = wiki_link
 
 class GraceItem(EventDisplayItem):
-    def __init__(self, ui_callback, dispatcher: EventBus, grace_name: str, event_id: int, dlc: bool):
-        super().__init__(ui_callback, dispatcher, grace_name, event_id)
-        self.dlc = dlc
+    pass
 
 class WikiItem(ExpandableItem):
     def __init__(self, ui_callback, dispatcher: EventBus, name: str, filepath: str, event_dict: dict[str, list[int]], unlock_ids):
