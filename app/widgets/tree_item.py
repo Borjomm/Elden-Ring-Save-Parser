@@ -101,9 +101,7 @@ class WikiItem(ExpandableItem):
         dispatcher.cycle_finished.connect(self.flash_item)
 
     def check_unlocked_state(self):
-        if not self.unlock_ids:
-            return True
-        return any(EldenWikiEngine.evaluate(condition, self.flag_state) for condition in self.unlock_ids)
+        return EldenWikiEngine.is_unlocked(self.unlock_ids, self.flag_state)
 
     def load_flag_state(self, data: CharacterData, major = False):
         for id in self.event_dict["events"]:

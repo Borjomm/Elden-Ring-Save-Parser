@@ -1,10 +1,10 @@
 from PySide6.QtWidgets import QWidget, QHBoxLayout, QTextBrowser, QVBoxLayout, QLabel, QGroupBox, QScrollArea, QCheckBox, QSplitter
 from PySide6.QtCore import Qt, QUrl
 from pathlib import Path
-from typing import cast
-import frontmatter
+from yaml import YAMLError
+import html
 
-from app.wiki_stuff.wiki_engine import EldenWikiEngine
+from app.wiki_stuff.wiki_engine import EldenWikiEngine, PageFile
 from app.infrastructure.event_tracker import EventTracker
 
 class WikiDebugViewer(QWidget):
@@ -19,6 +19,8 @@ class WikiDebugViewer(QWidget):
         self.current_markdown = ""
         self.hidden_markdown = ""
         self.current_state = {"events": {}, "items": {}}
+        self.unlock_ids: list[str] = []
+        self.line_offset = 0
 
         self.setup_ui()
 
@@ -96,10 +98,18 @@ class WikiDebugViewer(QWidget):
             return
 
         # 1. Read file and strip YAML
-        post = frontmatter.load(str(filepath))
-        self.current_markdown = post.content
-        self.hidden_markdown = post.metadata.get("hidden")
-        self.unlock_ids = cast(list[str], post.metadata.get("unlock_ids"))
+        try:
+            page = PageFile.load(filepath)
+        except (YAMLError, UnicodeDecodeError) as e:
+            self.current_markdown = ""
+            self.current_state = {"events": {}, "items": {}}
+            self.rebuild_checkbox_menu()
+            self.viewer.setHtml(f"<h2 style='color:red;'>Could not read this page's properties</h2><pre>{html.escape(str(e))}</pre>")
+            return
+        self.current_markdown = page.text
+        self.hidden_markdown = page.hidden
+        self.unlock_ids = page.unlock_ids
+        self.line_offset = page.line_offset
         
 
         # 2. Extract IDs from the raw markdown
@@ -168,7 +178,7 @@ class WikiDebugViewer(QWidget):
             return
 
         # 1. Run your custom logic parser
-        html = EldenWikiEngine.process(self.current_markdown, self.current_state, self.hidden_markdown, self.unlock_ids)
+        page_html = EldenWikiEngine.process(self.current_markdown, self.current_state, self.hidden_markdown, self.unlock_ids, self.line_offset)
 
         # 3. Display
-        self.viewer.setHtml(html)
+        self.viewer.setHtml(page_html)

@@ -1,18 +1,24 @@
 
 import sqlite3
-import frontmatter
 import re
 import json
-import sys
 from urllib.parse import quote
 from pathlib import Path
+from yaml import YAMLError
 
-from app.wiki_stuff.wiki_engine import EldenWikiEngine
+from app.wiki_stuff.wiki_engine import EldenWikiEngine, PageFile
 from app.infrastructure.settings_repository import SettingsRepository
 from app.data.containers import WikiSettingsContainer
 from app.data.consts import MAIN_DB_PATH
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QFormLayout, QVBoxLayout, QDialogButtonBox, QLineEdit, QPushButton, QMessageBox, QApplication, QCheckBox
+
+class WikiCompileError(Exception):
+    """Lists everything that has to be fixed before the wiki can be compiled."""
+    def __init__(self, mistakes: list[str]):
+        super().__init__("\n".join(mistakes))
+        self.mistakes = mistakes
 
 class WikiParser:
     wikilink_pattern = re.compile(r'\[\[([^|\]]+)(?:\|([^\]]+))?\]\]')
@@ -53,29 +59,48 @@ hidden_markdown TEXT,
 conditions TEXT,
 unlock_ids TEXT)
 """)
-        self.conn.commit()
 
     def parse_md(self):
-        self.make_table()
-        query = [self._parse_file(file) for file in self.files]
-        self.conn.executemany("""
+        """Either writes every page or, if anything is wrong, leaves the database as it was."""
+        query = self._parse_files()
+        self.conn.execute("BEGIN")
+        try:
+            self.make_table()
+            self.conn.executemany("""
 INSERT INTO wiki_entries (filepath, name, markdown, hidden_markdown, conditions, unlock_ids) VALUES (?, ?, ?, ?, ?, ?)
 """, query)
-        self.conn.commit()
+            self.conn.commit()
+        except Exception:
+            self.conn.rollback()
+            raise
         return len(query)
 
-    def _parse_file(self, path: Path):
-        print(f"Parsing {path}")
-        save_path = path.relative_to(self.folder_path)
-        post = frontmatter.load(str(path))
-        current_markdown = self.wikilink_pattern.sub(self._link_replacer, post.content)
-        hidden_markdown = post.metadata.get("hidden")
-        unlock_ids = post.metadata.get("unlock_ids")
-        if not isinstance(unlock_ids, list):
-            unlock_ids = []
+    def close(self):
+        self.conn.close()
 
-        event_dict = EldenWikiEngine.extract_all_ids(current_markdown, unlock_ids)
-        return (save_path.as_posix(), path.stem, current_markdown, hidden_markdown, json.dumps(event_dict), ",".join(unlock_ids))
+    def _parse_files(self):
+        rows = []
+        mistakes = []
+        for path in self.files:
+            print(f"Parsing {path}")
+            save_path = path.relative_to(self.folder_path).as_posix()
+            try:
+                page = PageFile.load(path)
+            except (YAMLError, UnicodeDecodeError) as e:
+                mistakes.append(f"{save_path}, could not read the page: {e}")
+                continue
+            mistakes.extend(f"{save_path}, {mistake}" for mistake in page.find_mistakes())
+            rows.append(self._make_row(save_path, path.stem, page))
+        if mistakes:
+            raise WikiCompileError(mistakes)
+        if not rows:
+            raise WikiCompileError([f"No .md files found in {self.folder_path}"])
+        return rows
+
+    def _make_row(self, save_path: str, name: str, page: PageFile):
+        current_markdown = self.wikilink_pattern.sub(self._link_replacer, page.text)
+        event_dict = EldenWikiEngine.extract_all_ids(current_markdown, page.unlock_ids)
+        return (save_path, name, current_markdown, page.hidden, json.dumps(event_dict), ",".join(page.unlock_ids))
     
 class UpdateUI(QDialog):
     def __init__(self, container: WikiSettingsContainer):
@@ -121,13 +146,28 @@ class UpdateUI(QDialog):
         if result == QMessageBox.StandardButton.Ok:
             try:
                 parser = WikiParser(self.container, drop_table)
-                num_files = parser.parse_md()
+                try:
+                    num_files = parser.parse_md()
+                finally:
+                    parser.close()
                 QMessageBox.information(self, "Success", f"The database has been updated successfully, {num_files} {'written' if drop_table else 'added'}.")
                 self.accept()
+            except WikiCompileError as e:
+                self._show_mistakes(e.mistakes) # Stay open, so the user can fix them and try again
             except Exception as e:
                 QMessageBox.critical(self, "Error", f"Error while parsing the database:\n{e}")
                 self.reject()
 
+    def _show_mistakes(self, mistakes: list[str], max_shown: int = 15):
+        print("\n".join(mistakes))
+        shown = mistakes[:max_shown]
+        if len(mistakes) > max_shown:
+            shown.append(f"...and {len(mistakes) - max_shown} more")
+        msg = QMessageBox(QMessageBox.Icon.Critical, "Nothing was compiled", "Fix these mistakes and try again. The database was not changed.\n\n" + "\n".join(shown), parent=self)
+        msg.setTextFormat(Qt.TextFormat.PlainText)
+        if len(mistakes) > max_shown:
+            msg.setDetailedText("\n".join(mistakes))
+        msg.exec()
 
     def change_container(self):
         container = self.settings.prompt_wiki_settings()
