@@ -7,8 +7,8 @@ APP = "EldenRingChecklist"
 MAIN_DB_PATH = "app/gamedata.db"
 TEMP_DB_PATH = "tmp/event_processing.db"
 ITEM_JSON_PATH = "app/item_dict.json"
-LIVE_MEMORY_DLL_PATH = "app/parser/compare_avx.dll"
-SAVEFILE_DLL_PATH = "app/parser/parser_new.dll"
+LIVE_MEMORY_DLL_PATH = "app/dll/compare_avx.dll"
+SAVEFILE_DLL_PATH = "app/dll/parser_new.dll"
 
 # Region items
 REGION_NAME = Qt.ItemDataRole.UserRole + 1

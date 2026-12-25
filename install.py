@@ -37,12 +37,6 @@ def setup():
     print("\n" + "="*40)
     print("SETUP COMPLETE!")
     print("="*40)
-    print(f"\nTo run your app, use:")
-    if sys.platform == "win32":
-        print(f"  {venv_dir}\\Scripts\\python.exe main.py")
-    else:
-        print(f"  {venv_dir}/bin/python main.py")
-    print("="*40)
 
 if __name__ == "__main__":
     try:
