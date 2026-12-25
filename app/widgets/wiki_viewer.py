@@ -7,6 +7,7 @@ class WikiViewer(QWidget):
     def __init__(self, wiki_callback):
         super().__init__()
         self.wiki_callback = wiki_callback
+        self._html = None
         self.setup_ui()
 
     def setup_ui(self):
@@ -37,5 +38,11 @@ class WikiViewer(QWidget):
             import webbrowser
             webbrowser.open(href)
 
-    def load_page(self, html):
+    def load_page(self, html: str, keep_scroll: bool = False):
+        if html == self._html:
+            return
+        self._html = html
+        scrollbar = self.viewer.verticalScrollBar()
+        position = scrollbar.value() if keep_scroll else 0
         self.viewer.setHtml(html)
+        scrollbar.setValue(position)

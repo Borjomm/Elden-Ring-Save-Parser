@@ -6,7 +6,7 @@ from typing import cast
 from sqlite3 import Connection
 
 from app.parser.wrapper import CharacterData
-from app.data.consts import DLC, OFFSET, REMEMBRANCE, LINK, QT_GREEN, QT_RED, QT_YELLOW, REGION_NAME
+from app.data.consts import QT_GREEN, QT_RED, QT_YELLOW
 from app.core.app_state import AppStore, AppState, UpdateType, EventBus
 from app.util.utils import make_combo_widget
 from app.util.animation import flash_item
@@ -204,22 +204,20 @@ class BossWindow(BaseObserverTab):
             action_copy_id.triggered.connect(lambda: QApplication.clipboard().setText(str(item.event_id)))
             menu.addAction(action_copy_id)
             
-            link = item.data(LINK)
-            if link:
+            if item.link:
                 action_wiki = QAction(f"Open Wiki: {item.text()}", self)
-                action_wiki.triggered.connect(lambda: QDesktopServices.openUrl(QUrl(link)))
+                action_wiki.triggered.connect(lambda: QDesktopServices.openUrl(QUrl(item.link)))
                 menu.addAction(action_wiki)
 
 
 
         elif isinstance(item, RegionItem): # Region Item
-            region_name = item.data(REGION_NAME)
             is_expanded = self.tree.isExpanded(proxy_index)
             if is_expanded:
-                action = QAction(f"Collapse {region_name}", self)
+                action = QAction(f"Collapse {item.region_name}", self)
                 action.triggered.connect(lambda: self.tree.collapse(proxy_index))
             else:
-                action = QAction(f"Expand {region_name}", self)
+                action = QAction(f"Expand {item.region_name}", self)
                 action.triggered.connect(lambda: self.tree.expand(proxy_index))
             menu.addAction(action)
         

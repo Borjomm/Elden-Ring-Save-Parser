@@ -118,8 +118,4 @@ typedef struct CharacterData {
     unsigned short dlc; //0x2, 0x1df97f offset
 } character_data_t;
 
-int EXPORT update_character_data(character_data_t* character_data, const char* filepath, int slot_index, int header_mode);
-
-struct CharacterData* EXPORT get_character_data_ptr(void); // Added 'void' for C style correctness
-
-void EXPORT invalidate_headers(void);
+int EXPORT update_character_data(character_data_t* character_data, const wchar_t* filepath, int slot_index, int header_mode);

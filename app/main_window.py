@@ -57,15 +57,18 @@ class MainWindow(QMainWindow):
         self.store.state_changed.connect(self.on_state_changed)
 
     def toggle_live_mode(self, enabled: bool):
-        if self.controller.toggle_live_mode(enabled):
-            self.file_header.toggle(not enabled)
-            self.load_recent.setEnabled(not enabled)
+        self.controller.toggle_live_mode(enabled)
 
     def on_state_changed(self, state: AppState):
         """The UI 'paints' itself based on the current AppState."""
         
         # Update File Widget
         self.file_header.update_from_state(state)
+
+        # File controls only work outside of live mode
+        file_mode = state.data_source != DataSource.LIVE_MEMORY
+        self.file_header.toggle(file_mode)
+        self.load_recent.setEnabled(file_mode)
 
         if state.recent_files != self._last_recent_list:
             self._last_recent_list = state.recent_files

@@ -1,4 +1,5 @@
-import time
+from PySide6.QtCore import QTimer
+
 from .app_state import AppStore, UpdateType, DataSource, EventBus, MemoryViewStatus
 from app.parser.adapter import ParserAdapter, FileLockedError, ParserError
 from app.infrastructure.settings_repository import SettingsRepository
@@ -6,8 +7,10 @@ from app.infrastructure.watcher_service import FileWatcherService
 from app.infrastructure.event_tracker import EventTracker
 from app.parser.live_watcher import LiveWatcherService
 from app.parser.state_buffer import DeltaProvider
-from app.parser.wrapper import CharacterData
 from app.data.consts import GAME_LOADED_FLAG
+
+RELOAD_MAX_ATTEMPTS = 10
+RELOAD_RETRY_MS = 500
 
 class SaveController:
     def __init__(self, store: AppStore, adapter: ParserAdapter, file_watcher: FileWatcherService, live_watcher: LiveWatcherService, settings: SettingsRepository, event_tracker: EventTracker, dispatcher: EventBus):
@@ -20,12 +23,19 @@ class SaveController:
         self.dispatcher = dispatcher
         self.delta_provider = DeltaProvider(self.adapter)
 
+        # Retries an auto-reload while Elden Ring keeps the save locked
+        self._reload_attempts = 0
+        self._reload_timer = QTimer()
+        self._reload_timer.setSingleShot(True)
+        self._reload_timer.setInterval(RELOAD_RETRY_MS)
+        self._reload_timer.timeout.connect(self.automatic_parse)
         
         # Connect the watcher to our internal handler
         self.file_watcher.file_changed.connect(self._on_file_modified)
 
     def toggle_live_mode(self, enabled: bool) -> bool:
         """Action: UI toggles the 'Live Mode' switch."""
+        self._cancel_reload()
         self.store.update_state(attach_failed=False)
         if enabled:
             # 1. Stop watching file
@@ -54,6 +64,7 @@ class SaveController:
         if not state.current_character:
             return
         
+        available_characters = state.available_characters
         try:
             if state.data_source == DataSource.LIVE_MEMORY:
                 updated_data = self.live_watcher.check_for_changes()
@@ -63,7 +74,9 @@ class SaveController:
                 if major:
                     print("[MEMORY VIEWER]", "LOADED IN GAME" if memory_status else "LOADED IN MENU")
             elif state.data_source == DataSource.SAVE_FILE and state.current_path and state.current_slot is not None:
-                updated_data = self._reload_with_retry(state.current_path, state.current_slot)
+                updated_data = self.adapter.load_character_save(state.current_path, state.current_slot)
+                available_characters = updated_data.get_characters()
+                self._reload_attempts = 0
                 major = force_major
                 new_status = MemoryViewStatus.MENU
             else:
@@ -80,7 +93,8 @@ class SaveController:
 
                 event_deltas = self.delta_provider.get_event_deltas()
                 item_deltas = self.delta_provider.get_item_deltas()
-                if event_deltas or item_deltas:
+                changed = bool(event_deltas or item_deltas)
+                if changed:
                     self.dispatcher.dispatch_event_deltas(event_deltas, item_deltas)
                     if event_deltas and self.settings.get_event_logging():
                         self.event_tracker.display_deltas(event_deltas)
@@ -90,13 +104,16 @@ class SaveController:
                 self.store.update_state(
                     previous_character=self.store.state.current_character,
                     current_character=updated_data,
-                    update_type=UpdateType.MINOR
+                    available_characters=available_characters,
+                    update_type=UpdateType.MINOR if changed else UpdateType.NONE
                 )
                 
             self.store.update_state(update_type=UpdateType.NONE, last_error = None)
         except ParserError as e:
+            if state.data_source == DataSource.SAVE_FILE:
+                self._handle_reload_error(e)
+                return
             self.live_watcher.stop()
-            self.file_watcher.stop()
             self.store.update_state(
                 last_error=str(e), update_type = UpdateType.NONE, data_source = DataSource.NONE, attach_failed=True, memory_view_status=MemoryViewStatus.NONE
             )
@@ -105,6 +122,7 @@ class SaveController:
 
     def open_new_file(self, filepath: str, slot: int = 0, startup: bool = False):
         """Action: User manually selects a new .sl2 file."""
+        self._cancel_reload()
         self.store.update_state(last_error=None)
         
         try:
@@ -138,6 +156,7 @@ class SaveController:
 
     def select_character_slot(self, index: int, startup: bool = False):
         """Action: User clicks a character in the dropdown."""
+        self._cancel_reload()
         path = self.store.state.current_path
         if not path:
             return
@@ -167,26 +186,28 @@ class SaveController:
     def _on_file_modified(self):
         """Trigger: The FileWatcher detected a change on disk."""
         # Only reload if we actually have a slot selected
-        from PySide6.QtCore import QTimer
         state = self.store.state
         if state.current_slot is None:
             return
 
         print(f"Auto-reload triggered for: {state.current_path}")
+        self._cancel_reload()
         QTimer.singleShot(0, self.automatic_parse)
         
 
-    def _reload_with_retry(self, path: str, slot: int, retries=5) -> CharacterData:
-        """Internal: Elden Ring often locks the file while writing."""
-        for _ in range(retries):
-            try:
-                # Use the adapter to get fresh data
-                return self.adapter.load_character_save(path, slot)
-                
-            except FileLockedError:
-                # Wait 200ms and try again
-                time.sleep(0.2)
-        raise ParserError("Auto-reload failed!")
+    def _cancel_reload(self):
+        self._reload_timer.stop()
+        self._reload_attempts = 0
+
+    def _handle_reload_error(self, error: ParserError):
+        """Internal: Elden Ring often locks the file while writing, so try again later."""
+        self._reload_attempts += 1
+        if isinstance(error, FileLockedError) and self._reload_attempts < RELOAD_MAX_ATTEMPTS:
+            self._reload_timer.start()
+            return
+        # Keep the watcher and the loaded character, so the next save reloads normally
+        self._reload_attempts = 0
+        self.store.update_state(last_error=f"Auto-reload failed: {error}", update_type=UpdateType.NONE)
 
 
     def load_last_session(self, startup: bool = True):

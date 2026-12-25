@@ -52,7 +52,7 @@ class EventDisplayItem(ExpandableItem):
 
 class RegionItem(ExpandableItem):
     def __init__(self, ui_callback, dispatcher: EventBus, region_name: str):
-        super().__init__(ui_callback)
+        super().__init__(ui_callback, region_name)
         self.dispatcher = dispatcher
         self.setEditable(False)
         self._added = False

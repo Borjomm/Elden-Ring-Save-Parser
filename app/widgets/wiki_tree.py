@@ -164,7 +164,7 @@ class WikiWindow(BaseObserverTab):
 
         # 4. Process and return HTML
         html_output = EldenWikiEngine.process(markdown_text, current_state, hidden_md, unlock_ids)
-        self.viewer.load_page(html_output)
+        self.viewer.load_page(html_output, keep_scroll=filepath == self.current_page)
         self.current_page = filepath
             
             

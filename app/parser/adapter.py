@@ -1,7 +1,7 @@
 import ctypes
 import threading
 
-from app.parser.models import CCharacterData, CEventDelta
+from app.parser.models import CCharacterData, CCharacterSelection, CEventDelta
 from app.parser.wrapper import CharacterData, CharacterSelection
 from app.data.consts import LIVE_MEMORY_DLL_PATH, SAVEFILE_DLL_PATH, EVENT_POOL_SIZE
 
@@ -15,7 +15,6 @@ class ParserAdapter:
     def __init__(self):
         self._lock = threading.RLock()
         self.parsed = False
-        self._current_filepath = None
 
         self._init_savefile_dll()
         self._init_live_dll()
@@ -31,11 +30,8 @@ class ParserAdapter:
         except OSError as e:
             raise ImportError(f"Could not load the C parser library at '{SAVEFILE_DLL_PATH}'. Please ensure it is compiled and in the correct location. Error: {e}")
         self._update_data_func = _parser_lib.update_character_data
-        self._update_data_func.argtypes = [ctypes.POINTER(CCharacterData), ctypes.c_char_p, ctypes.c_int, ctypes.c_int]
+        self._update_data_func.argtypes = [ctypes.POINTER(CCharacterData), ctypes.c_wchar_p, ctypes.c_int, ctypes.c_int]
         self._update_data_func.restype = ctypes.c_int
-
-        self._invalidate_headers_func = _parser_lib.invalidate_headers
-        self._invalidate_headers_func.restype = None
 
     def _init_live_dll(self):
         try:
@@ -51,7 +47,7 @@ class ParserAdapter:
         self._live_lib.get_deltas_avx.restype = ctypes.c_int
 
     def _update_data_save(self, filepath: str, character_slot: int, header_mode: bool = False) -> None:
-        result = self._update_data_func(ctypes.byref(self.__temp), filepath.encode(), character_slot, header_mode)
+        result = self._update_data_func(ctypes.byref(self.__temp), filepath, character_slot, header_mode)
         match result:
             case -1:
                 raise FileLockedError("The file exists but cannot be opened (likely locked by Elden Ring)")
@@ -59,6 +55,8 @@ class ParserAdapter:
                 raise ParserError("The file was opened, but the size or header is wrong")
             case -3:
                 raise ParserError("The C library failed to allocate memory")
+            case -4:
+                raise ParserError(f"Save file not found: {filepath}")
             case 0 | 1:
                 return
             case _:
@@ -66,19 +64,12 @@ class ParserAdapter:
     
     def load_headers_save(self, filepath: str) -> list[CharacterSelection]:
         with self._lock:
-            if filepath != self._current_filepath:
-                self._invalidate_headers_func()
-                self._current_filepath = filepath
-
             self._update_data_save(filepath, 0, True)
-            return [CharacterSelection(self.__temp.characterSelection[i]) for i in range(10)]
+            # Copy the entries: the next load overwrites __temp
+            return [CharacterSelection(CCharacterSelection.from_buffer_copy(entry)) for entry in self.__temp.characterSelection]
         
     def load_character_save(self, filepath: str, character_slot: int) -> CharacterData:
         with self._lock:
-            if filepath != self._current_filepath:
-                self._invalidate_headers_func()
-                self._current_filepath = filepath
-
             self._update_data_save(filepath, character_slot, False)
             return self.update_cache(CCharacterData.from_buffer_copy(self.__temp))
 

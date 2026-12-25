@@ -10,15 +10,6 @@ ITEM_JSON_PATH = "app/item_dict.json"
 LIVE_MEMORY_DLL_PATH = "app/dll/compare_avx.dll"
 SAVEFILE_DLL_PATH = "app/dll/parser_new.dll"
 
-# Region items
-REGION_NAME = Qt.ItemDataRole.UserRole + 1
-
-# Boss items
-OFFSET = Qt.ItemDataRole.UserRole
-REMEMBRANCE = Qt.ItemDataRole.UserRole + 1
-DLC = Qt.ItemDataRole.UserRole + 2
-LINK = Qt.ItemDataRole.UserRole + 3
-
 # Colors
 QT_GREEN = QColor(0, 100, 0, 150)
 QT_RED = QColor(130, 0, 0, 150)

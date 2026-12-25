@@ -1,4 +1,5 @@
 #include "parser.h"
+#include <errno.h>
 
 #define HEADER_SIZE 0x300
 #define SAVE_SLOT_SIZE 0x280010
@@ -6,12 +7,6 @@
 #define ITERATION_COUNT 5120
 #define EXPECTED_FILE_SIZE 0x1BA03D0L
 #define min(a, b) ((a) < (b) ? (a) : (b))
-
-static unsigned char initialized_headers = 0;
-
-void EXPORT invalidate_headers() {
-    initialized_headers = 0;
-}
 
 unsigned char* calculate_ga_items_offset(unsigned char* offset) {
     unsigned int item_id;
@@ -188,13 +183,14 @@ void fill_allItems(unsigned char* save_ptr, unsigned char* data_ptr, int max_ite
     }
 }
 
-int EXPORT update_character_data(character_data_t* character_data, const char* filepath, int slot_index, int header_mode) {
+int EXPORT update_character_data(character_data_t* character_data, const wchar_t* filepath, int slot_index, int header_mode) {
     unsigned char* data_ptr;
     // Read the savefile, make a local copy
-    FILE* file = fopen(filepath, "rb");
+    FILE* file = _wfopen(filepath, L"rb");
     if (file == NULL) {
+        int open_error = errno;
         perror("Error opening save file");
-        return -1;
+        return open_error == ENOENT ? -4 : -1;
     }
 
     fseek(file, 0, SEEK_END);
@@ -202,28 +198,31 @@ int EXPORT update_character_data(character_data_t* character_data, const char* f
     fseek(file, 0, SEEK_SET);
 
     if(file_size != EXPECTED_FILE_SIZE) {
-        printf("Error: Invalid save file size. Expected %ld bytes, but got %ld bytes", EXPECTED_FILE_SIZE, file_size);
+        printf("Error: Invalid save file size. Expected %ld bytes, but got %ld bytes\n", EXPECTED_FILE_SIZE, file_size);
+        fclose(file);
         return -2;
     }
 
     unsigned char* static_save_ptr = (unsigned char*)malloc(file_size);
     if (static_save_ptr == NULL) {
         printf("Error allocating memory for save file.\n");
+        fclose(file);
         return -3;
     }
-    fread(static_save_ptr, 1, file_size, file);
+    size_t bytes_read = fread(static_save_ptr, 1, file_size, file);
     fclose(file);
+    if (bytes_read != (size_t)file_size) { // Part of the file is locked or still being written
+        free(static_save_ptr);
+        return -1;
+    }
 
     data_ptr = (unsigned char*)character_data;
     size_t data_offset = 0x0;
     unsigned char* save_ptr = static_save_ptr;
 
-    // If it's the first time, load player names and levels
-    if (initialized_headers == 0) {
-        memset(character_data, 0, sizeof(character_data_t));
-        initialize_headers(save_ptr, data_ptr);
-        initialized_headers = 1;
-    }
+    // Load player names and levels every time, they change between saves
+    memset(character_data, 0, sizeof(character_data_t));
+    initialize_headers(save_ptr, data_ptr);
     if (header_mode == 1) {
         free(static_save_ptr);
         return 1; // Headers initialized
