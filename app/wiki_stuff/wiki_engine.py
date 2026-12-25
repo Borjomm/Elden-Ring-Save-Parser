@@ -6,25 +6,26 @@ from dataclasses import dataclass
 from urllib.parse import quote
 from pathlib import Path
 
-from app.wiki_stuff.wiki_syntax import Flag, State, WikiSyntaxError, find_unlock_mistakes, parse_condition, parse_page, read_unlock_ids
+from app.wiki_stuff.wiki_syntax import Flag, Names, State, WikiSyntaxError, check_unlock_ids, parse_condition, parse_page, parse_source_page, read_unlock_ids
 
 @dataclass(frozen=True)
 class PageFile:
-    """A page as written on disk, split into its text and properties."""
+    """A page read from disk, with event names replaced by IDs."""
     text: str
     hidden: str | None
     unlock_ids: list[str]
-    line_offset: int # Lines taken up by the properties, to report line numbers of the actual file
+    mistakes: list[str]
 
     @classmethod
-    def load(cls, path: Path) -> "PageFile":
+    def load(cls, path: Path, names: Names) -> "PageFile":
         raw = path.read_text(encoding="utf-8-sig").rstrip()
         post = frontmatter.loads(raw)
+        # Lines taken up by the properties, to report line numbers of the actual file
         line_offset = raw[:len(raw) - len(post.content)].count("\n")
-        return cls(post.content, post.metadata.get("hidden"), read_unlock_ids(post.metadata.get("unlock_ids")), line_offset) # pyright: ignore[reportArgumentType]
-
-    def find_mistakes(self) -> list[str]:
-        return EldenWikiEngine.find_mistakes(self.text, self.unlock_ids, self.line_offset)
+        page = parse_source_page(post.content, names)
+        unlock_ids, mistakes = check_unlock_ids(read_unlock_ids(post.metadata.get("unlock_ids")), names)
+        mistakes += [f"line {mistake.line + line_offset}: {mistake.message}" for mistake in page.mistakes]
+        return cls(page.text, post.metadata.get("hidden"), unlock_ids, mistakes) # pyright: ignore[reportArgumentType]
 
 class EldenWikiEngine:
     wikilink_pattern = re.compile(r'\[\[([^|\]]+)(?:\|([^\]]+))?\]\]')
@@ -47,8 +48,9 @@ class EldenWikiEngine:
         }
 
     @staticmethod
-    def find_mistakes(text: str, unlock_ids: list[str] | None = None, line_offset: int = 0) -> list[str]:
-        return find_unlock_mistakes(unlock_ids) + [f"line {mistake.line + line_offset}: {mistake.message}" for mistake in parse_page(text).mistakes]
+    def render_mistakes(mistakes: list[str]) -> str:
+        items = "".join(f"<li>{html.escape(mistake)}</li>" for mistake in mistakes)
+        return f"<h2 style='color:red;'>This page has mistakes</h2><ul>{items}</ul>"
 
     @staticmethod
     def is_unlocked(unlock_ids: list[str] | None, state: State) -> bool:
@@ -64,7 +66,7 @@ class EldenWikiEngine:
         return False
 
     @classmethod
-    def process(cls, text, state, hidden_md, unlock_ids: list[str] | None = None, line_offset: int = 0):
+    def process(cls, text, state, hidden_md, unlock_ids: list[str] | None = None):
         def link_replacer(match):
             raw_target = match.group(1).strip()
             alias = match.group(2).strip() if match.group(2) else None
@@ -84,10 +86,10 @@ class EldenWikiEngine:
                 
             # We use a custom 'wiki://' protocol so PySide knows it's an internal link
             return f"[{alias}](wiki:{safe_target})"
-        mistakes = cls.find_mistakes(text, unlock_ids, line_offset)
+        _, mistakes = check_unlock_ids(unlock_ids, {})
+        mistakes += [f"line {mistake.line}: {mistake.message}" for mistake in parse_page(text).mistakes]
         if mistakes:
-            items = "".join(f"<li>{html.escape(mistake)}</li>" for mistake in mistakes)
-            return f"<h2 style='color:red;'>This page has mistakes</h2><ul>{items}</ul>"
+            return cls.render_mistakes(mistakes)
 
         if not cls.is_unlocked(unlock_ids, state):
             text = f"# This page is locked!\n{hidden_md}"

@@ -15,6 +15,7 @@ class EventFlag:
     tags: str
     screenshot_id: int = -1
     display_val: int = -1
+    event_name: str | None = None # Used on wiki pages: event:some_name
 
     def __str__(self):
         if self.display_val == 1:
@@ -23,7 +24,8 @@ class EventFlag:
             switch = " (ON -> OFF)"
         else:
             switch = ""
-        return f"ID {self.event_id} [{self.category} flag] - {self.description}{switch}"
+        name = f" ({self.event_name})" if self.event_name else ""
+        return f"ID {self.event_id}{name} [{self.category} flag] - {self.description}{switch}"
     
     def add_temp_info(self, screenshot_id: int, display_val: int):
         return replace(self, screenshot_id=screenshot_id, display_val=display_val)

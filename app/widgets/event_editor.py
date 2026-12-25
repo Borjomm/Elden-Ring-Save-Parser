@@ -9,8 +9,9 @@ from PySide6.QtCore import QModelIndex, QPersistentModelIndex, Qt, QSortFilterPr
 from app.core.save_controller import SaveController
 from app.data.containers import EventFlag, DisplayedDeltaChange
 from app.util.db import save_rows, init_temp_db
-from app.util.utils import get_spawn_coordinates
+from app.util.utils import get_spawn_coordinates, display_alert
 from app.data.consts import TEMP_DB_PATH
+from app.wiki_stuff.wiki_syntax import is_valid_event_name
 
 class StateDetailsDialog(QDialog):
     def __init__(self, title: str, data: list[tuple[EventFlag, bool]], parent=None):
@@ -114,6 +115,7 @@ class DetailEditor(QWidget):
 
         # Add rows directly
         self.id = QLineEdit(readOnly=True)
+        self.name = QLineEdit(placeholderText="Optional, for wiki pages: varre_dead")
         self.description = QLineEdit()
         self.category = QLineEdit()
         self.tags = QLineEdit()
@@ -123,6 +125,7 @@ class DetailEditor(QWidget):
         self.clear_button.clicked.connect(self.unload)
 
         form_layout.addRow("Event ID:", self.id)
+        form_layout.addRow("Name:", self.name)
         form_layout.addRow("Description:", self.description)
         form_layout.addRow("Category:", self.category)
         form_layout.addRow("Tags:", self.tags)
@@ -140,12 +143,15 @@ class DetailEditor(QWidget):
 
     def toggle_edit(self, val: bool):
         self.id.setEnabled(val)
+        self.name.setEnabled(val)
         self.description.setEnabled(val)
         self.category.setEnabled(val)
         self.tags.setEnabled(val)
 
-    def load(self, event: EventFlag, screenshot_path: str):
+    def load(self, event: EventFlag, screenshot_path: str = ""):
+        self.unload() # Clears the previous screenshot
         self.id.setText(str(event.event_id))
+        self.name.setText(event.event_name or "")
         self.description.setText(event.description)
         self.category.setText(event.category)
         self.tags.setText(event.tags)
@@ -155,6 +161,7 @@ class DetailEditor(QWidget):
 
     def unload(self):
         self.id.clear()
+        self.name.clear()
         self.description.clear()
         self.category.clear()
         self.tags.clear()
@@ -165,9 +172,13 @@ class DetailEditor(QWidget):
     def submit(self):
         if not self.id.text():
             return
-        new_flag = EventFlag(int(self.id.text()), self.description.text(), self.category.text(), self.tags.text())
-        self.editor_parent.submit_item(new_flag)
-        self.unload()
+        name = self.name.text().strip().lower() or None
+        if name is not None and not is_valid_event_name(name):
+            display_alert("Event names can only use English letters, digits and underscores, and must start with a letter.")
+            return
+        new_flag = EventFlag(int(self.id.text()), self.description.text(), self.category.text(), self.tags.text(), event_name=name)
+        if self.editor_parent.submit_item(new_flag):
+            self.unload()
 
 
 class EventEditor(QWidget):
@@ -182,8 +193,9 @@ class EventEditor(QWidget):
         self.auto_expand = True
         
         self.splitter = QSplitter(self)
-        self.live_event_search = QLineEdit(placeholderText="Search for live event...")
+        self.live_event_search = QLineEdit(placeholderText="Search for live event... (Enter to edit)")
         self.live_event_search.textChanged.connect(self._search_for_event)
+        self.live_event_search.returnPressed.connect(self._edit_searched_event)
         self.result_label = QLabel("")
         self.tree_view = QTreeView()
         self.model = QStandardItemModel()
@@ -254,6 +266,12 @@ class EventEditor(QWidget):
         msg = f"{str(event)} — {status_text}"
         lbl.setText(msg)
 
+    def _edit_searched_event(self):
+        text = self.live_event_search.text()
+        if text.isdigit() and len(text) <= 10:
+            event = self.controller.event_tracker.get_event_representation(int(text), val=-1)
+            self.detail_view.load(event)
+
     def _toggle_auto_expand(self, val: bool):
         self.auto_expand = val
 
@@ -295,39 +313,53 @@ class EventEditor(QWidget):
         if at_bottom:
             self.tree_view.scrollToBottom()
 
-    def submit_item(self, event: EventFlag):
+    def submit_item(self, event: EventFlag) -> bool:
+        """Saves the event, returns False if that failed."""
         try:
             cursor = self.conn.cursor()
+            if event.event_name is not None:
+                owner = cursor.execute("SELECT event_id FROM event_dictionary WHERE event_name = ? AND event_id != ?", (event.event_name, event.event_id)).fetchone()
+                if owner:
+                    display_alert(f'The name "{event.event_name}" is already used by event {owner[0]}.')
+                    return False
             cursor.execute("""
-                INSERT OR REPLACE INTO event_dictionary (
+                INSERT INTO event_dictionary (
                     event_id, 
                     description, 
                     category, 
-                    tags
-                ) VALUES (?, ?, ?, ?)
+                    tags,
+                    event_name
+                ) VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT (event_id) DO UPDATE SET
+                    description = excluded.description,
+                    category = excluded.category,
+                    tags = excluded.tags,
+                    event_name = excluded.event_name
             """, (
                 event.event_id, 
                 event.description, 
                 event.category, 
-                event.tags
+                event.tags,
+                event.event_name
             ))
             self.conn.commit()
             
         except Exception as e:
+            self.conn.rollback()
             print(f"Database error: {e}")
-            # You might want to show a message box here later
-            return
+            display_alert(f"Could not save the event: {e}")
+            return False
         self.controller.event_tracker.flags[event.event_id] = event
         items = self.id_to_items.get(event.event_id)
         if not items:
-            return
+            return True
         for item in items:
             old_event = item.data(Qt.ItemDataRole.UserRole)
             if isinstance(old_event, EventFlag):
                 event = event.add_temp_info(old_event.screenshot_id, old_event.display_val)
             item.setData(event, Qt.ItemDataRole.UserRole)
             item.setText(str(event))
-        
+        return True
 
     def on_item_double_clicked(self, proxy_index):
         if not proxy_index.isValid():

@@ -35,9 +35,9 @@ class EventTracker(QObject):
         self.db_connection = db_connection
         cursor = self.db_connection.cursor()
         
-        cursor.execute("SELECT * FROM event_dictionary")
+        cursor.execute("SELECT event_id, description, category, tags, event_name FROM event_dictionary")
         rows = cursor.fetchall()
-        self.flags: dict[int, EventFlag] = {event_id: EventFlag(event_id, description, category, tags) for event_id, description, category, tags in rows}
+        self.flags: dict[int, EventFlag] = {event_id: EventFlag(event_id, description, category, tags, event_name=event_name) for event_id, description, category, tags, event_name in rows}
         self.new_regions: dict[int, str] = {}
 
     def _region_flag_helper(self, flag: int) -> str:

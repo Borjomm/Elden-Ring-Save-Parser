@@ -6,6 +6,7 @@ import html
 
 from app.wiki_stuff.wiki_engine import EldenWikiEngine, PageFile
 from app.infrastructure.event_tracker import EventTracker
+from app.util.db import load_event_names
 
 class WikiDebugViewer(QWidget):
     def __init__(self, workspace_path, tracker: EventTracker):
@@ -20,7 +21,7 @@ class WikiDebugViewer(QWidget):
         self.hidden_markdown = ""
         self.current_state = {"events": {}, "items": {}}
         self.unlock_ids: list[str] = []
-        self.line_offset = 0
+        self.mistakes: list[str] = []
 
         self.setup_ui()
 
@@ -99,7 +100,7 @@ class WikiDebugViewer(QWidget):
 
         # 1. Read file and strip YAML
         try:
-            page = PageFile.load(filepath)
+            page = PageFile.load(filepath, load_event_names(self.tracker.db_connection))
         except (YAMLError, UnicodeDecodeError) as e:
             self.current_markdown = ""
             self.current_state = {"events": {}, "items": {}}
@@ -109,7 +110,7 @@ class WikiDebugViewer(QWidget):
         self.current_markdown = page.text
         self.hidden_markdown = page.hidden
         self.unlock_ids = page.unlock_ids
-        self.line_offset = page.line_offset
+        self.mistakes = page.mistakes
         
 
         # 2. Extract IDs from the raw markdown
@@ -177,8 +178,12 @@ class WikiDebugViewer(QWidget):
             self.viewer.clear()
             return
 
+        if self.mistakes:
+            self.viewer.setHtml(EldenWikiEngine.render_mistakes(self.mistakes))
+            return
+
         # 1. Run your custom logic parser
-        page_html = EldenWikiEngine.process(self.current_markdown, self.current_state, self.hidden_markdown, self.unlock_ids, self.line_offset)
+        page_html = EldenWikiEngine.process(self.current_markdown, self.current_state, self.hidden_markdown, self.unlock_ids)
 
         # 3. Display
         self.viewer.setHtml(page_html)

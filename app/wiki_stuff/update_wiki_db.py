@@ -10,6 +10,7 @@ from app.wiki_stuff.wiki_engine import EldenWikiEngine, PageFile
 from app.infrastructure.settings_repository import SettingsRepository
 from app.data.containers import WikiSettingsContainer
 from app.data.consts import MAIN_DB_PATH
+from app.util.db import load_event_names
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QFormLayout, QVBoxLayout, QDialogButtonBox, QLineEdit, QPushButton, QMessageBox, QApplication, QCheckBox
@@ -22,12 +23,13 @@ class WikiCompileError(Exception):
 
 class WikiParser:
     wikilink_pattern = re.compile(r'\[\[([^|\]]+)(?:\|([^\]]+))?\]\]')
-    def __init__(self, settings: WikiSettingsContainer, drop_table: bool = False):
+    def __init__(self, settings: WikiSettingsContainer, drop_table: bool = False, event_names: dict[str, int] | None = None):
         self.conn = sqlite3.connect(settings.db_path)
         self.folder_path = Path(settings.root_path, settings.parse_path)
         self.files = self.folder_path.rglob("*.md")
         self.strip_str = settings.parse_path
         self.drop_table = drop_table
+        self.event_names = event_names or {}
 
     def _link_replacer(self, match):
         raw_target = match.group(1).strip()
@@ -85,11 +87,11 @@ INSERT INTO wiki_entries (filepath, name, markdown, hidden_markdown, conditions,
             print(f"Parsing {path}")
             save_path = path.relative_to(self.folder_path).as_posix()
             try:
-                page = PageFile.load(path)
+                page = PageFile.load(path, self.event_names)
             except (YAMLError, UnicodeDecodeError) as e:
                 mistakes.append(f"{save_path}, could not read the page: {e}")
                 continue
-            mistakes.extend(f"{save_path}, {mistake}" for mistake in page.find_mistakes())
+            mistakes.extend(f"{save_path}, {mistake}" for mistake in page.mistakes)
             rows.append(self._make_row(save_path, path.stem, page))
         if mistakes:
             raise WikiCompileError(mistakes)
@@ -145,7 +147,7 @@ class UpdateUI(QDialog):
             )
         if result == QMessageBox.StandardButton.Ok:
             try:
-                parser = WikiParser(self.container, drop_table)
+                parser = WikiParser(self.container, drop_table, self._load_event_names())
                 try:
                     num_files = parser.parse_md()
                 finally:
@@ -157,6 +159,14 @@ class UpdateUI(QDialog):
             except Exception as e:
                 QMessageBox.critical(self, "Error", f"Error while parsing the database:\n{e}")
                 self.reject()
+
+    def _load_event_names(self) -> dict[str, int]:
+        # Always from the main database, the output may be another file
+        conn = sqlite3.connect(MAIN_DB_PATH)
+        try:
+            return load_event_names(conn)
+        finally:
+            conn.close()
 
     def _show_mistakes(self, mistakes: list[str], max_shown: int = 15):
         print("\n".join(mistakes))

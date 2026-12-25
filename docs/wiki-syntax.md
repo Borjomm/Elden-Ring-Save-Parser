@@ -7,6 +7,7 @@ Wiki pages are normal Obsidian notes. Conditions inside `{% %}` tags decide what
 | Write | True when |
 |---|---|
 | `event:123` | event flag 123 is on |
+| `event:varre_dead` | the event named `varre_dead` is on |
 | `item:123` | the character has item 123 |
 | `NOT event:1` | event 1 is off |
 | `event:1 AND item:2` | both are true |
@@ -15,6 +16,12 @@ Wiki pages are normal Obsidian notes. Conditions inside `{% %}` tags decide what
 `NOT` is applied first, then `AND`, then `OR`. Use parentheses to change that: `(event:1 OR event:2) AND NOT item:3`.
 
 Don't put spaces around the colon.
+
+## Event names
+
+Give an event a name in the app's Events tab: type its ID into the search box, press Enter, fill in "Name" and submit. Names use lowercase English letters, digits and underscores, and start with a letter. Each name belongs to one event. Items don't have names yet.
+
+Names are replaced by IDs when the wiki is compiled. If you rename an event, update the pages that use the old name. The compiler lists them for you.
 
 ## Where to put tags
 

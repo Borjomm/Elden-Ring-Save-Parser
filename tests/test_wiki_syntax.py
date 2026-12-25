@@ -8,7 +8,7 @@ from pathlib import Path
 from app.data.containers import WikiSettingsContainer
 from app.wiki_stuff.update_wiki_db import WikiCompileError, WikiParser
 from app.wiki_stuff.wiki_engine import EldenWikiEngine, PageFile
-from app.wiki_stuff.wiki_syntax import WikiSyntaxError, find_unlock_mistakes, parse_condition, parse_page, read_unlock_ids
+from app.wiki_stuff.wiki_syntax import WikiSyntaxError, check_unlock_ids, is_valid_event_name, parse_condition, parse_page, parse_source_page, read_unlock_ids, resolve_names
 
 
 def state(*events, items=()):
@@ -196,8 +196,8 @@ class EngineTests(unittest.TestCase):
         self.assertFalse(EldenWikiEngine.is_unlocked(["event:1 AND"], state(1)))
 
     def test_process_shows_mistakes(self):
-        html = EldenWikiEngine.process("a {% if event:1 AND %}", state(), None, [], line_offset=5)
-        self.assertIn("line 6: expected a condition after AND", html)
+        html = EldenWikiEngine.process("a {% if event:1 AND %}", state(), None, [])
+        self.assertIn("line 1: expected a condition after AND", html)
 
     def test_read_unlock_ids(self):
         self.assertEqual(read_unlock_ids(None), [])
@@ -205,7 +205,7 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(read_unlock_ids(["event:1", "NOT item:2"]), ["event:1", "NOT item:2"])
         for value in ([{"event": 1}], {"event": 1}, [123], [None]):
             with self.subTest(value):
-                self.assertEqual(len(find_unlock_mistakes(read_unlock_ids(value))), 1)
+                self.assertEqual(len(check_unlock_ids(read_unlock_ids(value), {})[1]), 1)
 
 
 class CompileTests(unittest.TestCase):
@@ -219,8 +219,8 @@ class CompileTests(unittest.TestCase):
     def write(self, name, text):
         self.vault.joinpath(name).write_text(text, encoding="utf-8")
 
-    def compile(self, drop_table=True):
-        parser = WikiParser(WikiSettingsContainer(self.vault.as_posix(), "", self.db.as_posix()), drop_table)
+    def compile(self, drop_table=True, names=None):
+        parser = WikiParser(WikiSettingsContainer(self.vault.as_posix(), "", self.db.as_posix()), drop_table, names)
         try:
             return parser.parse_md()
         finally:
@@ -264,9 +264,50 @@ class CompileTests(unittest.TestCase):
             self.compile()
         self.assertEqual(self.rows(), before)
 
-    def test_line_offset(self):
-        self.write("a.md", "\n\ntext\n")
-        self.assertEqual(PageFile.load(self.vault / "a.md").line_offset, 2)
+    def test_names_are_compiled_to_ids(self):
+        self.write("a.md", "---\nunlock_ids: NOT event:boss\n---\nHi {% if event:varre_dead OR event:7 %}")
+        self.compile(names={"varre_dead": 3183, "boss": 9})
+        self.assertEqual(self.rows(), [("a.md", '{"events": [7, 9, 3183], "items": []}', "NOT event:9")])
+        page = PageFile.load(self.vault / "a.md", {"varre_dead": 3183, "boss": 9})
+        self.assertEqual(page.text, "Hi {% if event:3183 OR event:7 %}")
+
+        with self.assertRaises(WikiCompileError) as raised:
+            self.compile(names={"varre_died": 3183})
+        self.assertEqual(raised.exception.mistakes, [
+            'a.md, unlock_ids: "boss" is not a known event name',
+            'a.md, line 4: "varre_dead" is not a known event name, did you mean varre_died?'
+        ])
+
+
+class EventNameTests(unittest.TestCase):
+    NAMES = {"varre_dead": 3183, "a": 1, "b2": 22222}
+
+    def test_resolve(self):
+        self.assertEqual(resolve_names("NOT(event:a)AND Event:Varre_Dead OR event:5", self.NAMES), "NOT(event:1)AND event:3183 OR event:5")
+        for text in ("event:nope", "event:_a"):
+            with self.subTest(text), self.assertRaises(WikiSyntaxError):
+                resolve_names(text, self.NAMES)
+
+    def test_valid_names(self):
+        for name in ("a", "varre_dead", "boss2"):
+            self.assertTrue(is_valid_event_name(name), name)
+        for name in ("", "2boss", "_a", "Varre", "varre dead", "varre-dead", "варре", "a\n"):
+            self.assertFalse(is_valid_event_name(name), name)
+
+    def test_several_names_on_a_line(self):
+        text = "x {% if event:b2 %}1{% elif event:a %}2{% else %}3{% endif %} y {%if event:varre_dead%}4{%endif%} {% if NOT event:b2 %}"
+        page = parse_source_page(text, self.NAMES)
+        self.assertEqual(page.mistakes, [])
+        self.assertEqual(page.text, "x {% if event:22222 %}1{% elif event:1 %}2{% else %}3{% endif %} y {% if event:3183 %}4{%endif%} {% if NOT event:22222 %}")
+        for on in ([], [1], [3183], [1, 3183], [22222]):
+            self.assertEqual(page.render(state(*on)), render(page.text, *on))
+
+    def test_code_and_plain_text_are_not_changed(self):
+        text = "event:a and `{% if event:a %}`\n```\n{% if event:a %}\n```\n  {% if event:7 %}  \nx\n{% endif %}"
+        self.assertEqual(parse_source_page(text, self.NAMES).text, text)
+
+    def test_items_have_no_names(self):
+        self.assertIn("is not a flag", parse_source_page("x {% if item:a %}", self.NAMES).mistakes[0].message)
 
 
 if __name__ == "__main__":

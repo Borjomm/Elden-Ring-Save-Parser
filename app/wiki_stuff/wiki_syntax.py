@@ -2,11 +2,15 @@
 The wiki's condition syntax: {% if event:1 AND NOT item:2 %} ... {% endif %}
 See docs/wiki-syntax.md for the author's guide.
 
+Authors can write event:some_name instead of an ID. Names are replaced by IDs when a page is
+read from disk, so compiled pages and the running app only ever deal with IDs.
+
 parse_condition() reads a single condition, parse_page() reads a whole page.
 """
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from difflib import get_close_matches
 from functools import lru_cache
 
 State = dict[str, dict[int, bool]]  # {"events": {id: bool}, "items": {id: bool}}
@@ -132,7 +136,7 @@ class _ConditionParser:
             return condition
         match = self.FLAG.fullmatch(token)
         if match is None:
-            raise WikiSyntaxError(f'"{token}" is not a flag, write event:ID or item:ID without spaces')
+            raise WikiSyntaxError(f'"{token}" is not a flag, write event:ID, event:name or item:ID without spaces')
         return Flag(match.group(1).lower(), int(match.group(2)))
 
 
@@ -140,6 +144,29 @@ class _ConditionParser:
 def parse_condition(text: str) -> Condition:
     """Raises WikiSyntaxError if the condition is malformed."""
     return _ConditionParser(text).parse()
+
+
+# ================= EVENT NAMES =================
+
+Names = dict[str, int]  # Event names and their IDs
+NAME_REFERENCE = re.compile(r"(?<![^\s()])event:([a-z_]\w*)(?![^\s()])", re.IGNORECASE)
+
+
+def is_valid_event_name(name: str) -> bool:
+    """Names start with a letter, so that they can't be mistaken for an ID."""
+    return re.fullmatch(r"[a-z][a-z0-9_]*", name) is not None
+
+
+def resolve_names(condition: str, names: Names) -> str:
+    """Replaces event names with their IDs. Raises WikiSyntaxError if a name is unknown."""
+    def replace(match: re.Match) -> str:
+        name = match.group(1).lower()
+        if name not in names:
+            close = get_close_matches(name, names, n=1)
+            hint = f", did you mean {close[0]}?" if close else ""
+            raise WikiSyntaxError(f'"{match.group(1)}" is not a known event name{hint}')
+        return f"event:{names[name]}"
+    return NAME_REFERENCE.sub(replace, condition)
 
 
 # ================= PAGES =================
@@ -178,6 +205,7 @@ class Page:
     body: list  # Lines, or Choices whose branches hold more of the same
     flags: set[Flag]
     mistakes: list[Mistake]
+    text: str  # The page's markdown, with event names replaced by IDs
 
     def render(self, state: State) -> str:
         """Returns plain markdown with every condition resolved."""
@@ -213,8 +241,10 @@ class _PageParser:
     ONLY_QUOTE_MARKS = re.compile(r"[\s>]*")
     KEYWORDS = ("if", "elif", "else", "endif")
 
-    def __init__(self, text: str):
+    def __init__(self, text: str, names: Names):
         self.lines = text.splitlines()
+        self.resolved_lines = self.lines.copy()
+        self.names = names
         self.line_number = 0
         self.flags: set[Flag] = set()
         self.mistakes: list[Mistake] = []
@@ -248,7 +278,7 @@ class _PageParser:
         for block in open_blocks:
             self._add_mistake('this "if" is never closed', block.line)
         self.mistakes.sort(key=lambda mistake: mistake.line)
-        return Page(root, self.flags, self.mistakes)
+        return Page(root, self.flags, self.mistakes, "\n".join(self.resolved_lines))
 
     def _add_mistake(self, message: str, line: int | None = None):
         self.mistakes.append(Mistake(line or self.line_number, message))
@@ -288,10 +318,17 @@ class _PageParser:
 
     def _read_condition(self, tag: _Tag) -> Condition:
         try:
-            condition = parse_condition(tag.argument)
+            argument = resolve_names(tag.argument, self.names)
+            condition = parse_condition(argument)
         except WikiSyntaxError as e:
             self._add_mistake(str(e))
             return NEVER
+        if argument != tag.argument:
+            # Count from the end of the line, because earlier tags may have changed its length already
+            index = self.line_number - 1
+            line, length = self.resolved_lines[index], len(self.lines[index])
+            start, end = len(line) - (length - tag.start), len(line) - (length - tag.end)
+            self.resolved_lines[index] = f"{line[:start]}{{% {tag.keyword} {argument} %}}{line[end:]}"
         self.flags.update(condition.flags())
         return condition
 
@@ -348,10 +385,15 @@ class _PageParser:
         return Line(root)
 
 
+def parse_source_page(text: str, names: Names) -> Page:
+    """Reads a page as its author wrote it. Anything wrong with it is listed in its mistakes."""
+    return _PageParser(text, names).parse()
+
+
 @lru_cache(maxsize=64)
 def parse_page(text: str) -> Page:
-    """Never raises: anything wrong with the page is listed in its mistakes."""
-    return _PageParser(text).parse()
+    """Reads a page whose event names were already replaced by IDs."""
+    return _PageParser(text, {}).parse()
 
 
 # ================= PAGE PROPERTIES =================
@@ -359,7 +401,7 @@ def parse_page(text: str) -> Page:
 def read_unlock_ids(value) -> list[str]:
     """
     Turns the unlock_ids property into a list of conditions, whatever YAML made of it.
-    Entries that make no sense are kept as text, so that find_unlock_mistakes() can report them.
+    Entries that make no sense are kept as text, so that check_unlock_ids() can report them.
     """
     if value is None:
         return []
@@ -372,11 +414,15 @@ def read_unlock_ids(value) -> list[str]:
     return result
 
 
-def find_unlock_mistakes(unlock_ids: list[str] | None) -> list[str]:
+def check_unlock_ids(unlock_ids: list[str] | None, names: Names) -> tuple[list[str], list[str]]:
+    """Returns the conditions with names replaced by IDs, and a list of mistakes."""
+    resolved = []
     mistakes = []
     for condition in unlock_ids or []:
         try:
+            condition = resolve_names(condition, names)
             parse_condition(condition)
         except WikiSyntaxError as e:
             mistakes.append(f"unlock_ids: {e}")
-    return mistakes
+        resolved.append(condition)
+    return resolved, mistakes

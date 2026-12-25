@@ -7,15 +7,7 @@ unlock_ids:
 
 Varré is an enigmatic man who dresses in the garb of a war surgeon.
 ## Status
-{% if event:3180 %}
-Friendly
-{% elif event:3181 %}
-Hostile
-{% elif event:3183 %}
-Dead
-{% else %}
-Unknown
-{% endif %}
+{% if event:varre_dead %}Dead{% elif event:varre_hostile %}Hostile{% elif event:varre_friendly %}Friendly{% else %}Unknown{% endif %}
 
 ## Dialogues
 - First dialogue {% if event:1042369206 %}

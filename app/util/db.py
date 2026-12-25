@@ -6,6 +6,10 @@ def get_connection(db_path: str):
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
+def load_event_names(conn: sqlite3.Connection) -> dict[str, int]:
+    """Returns the ID of every event that has a name for use on wiki pages."""
+    return dict(conn.execute("SELECT event_name, event_id FROM event_dictionary WHERE event_name IS NOT NULL"))
+
 def init_temp_db(db_path: str) -> None:
     conn = get_connection(db_path)
     try:
