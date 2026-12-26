@@ -1,7 +1,5 @@
 from typing import Optional, Callable
 from pathlib import Path
-import time
-import shutil
 from PySide6.QtWidgets import QWidget, QComboBox, QVBoxLayout, QLabel, QMessageBox
 from PySide6.QtGui import QGuiApplication, QAction, QKeySequence, QCursor
 from PySide6.QtCore import QObject, Qt
@@ -59,23 +57,8 @@ def make_small_screenshot(width: int = 720, height: int = 480):
 def make_small_screenshot_and_save(path: str, width: int = 720, height: int = 480):
     small = make_small_screenshot(width, height)
     if small is not None:
-        small.save(path, "JPG", quality=80)
-        return True
+        return small.save(path, "JPG", quality=80)
     return False
 
 def init_dirs() -> None:
     Path("tmp/screenshots").mkdir(parents=True, exist_ok=True)
-
-def regenerate_temp():
-    for _ in range(5): # Try 5 times
-        try:
-            shutil.rmtree(Path("tmp"))
-            init_dirs()
-            return True
-        except PermissionError:
-            time.sleep(0.2) # Wait for OS to release lock
-    return False
-
-
-
-

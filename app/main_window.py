@@ -1,5 +1,7 @@
 from PySide6.QtWidgets import QMainWindow, QTabWidget, QVBoxLayout, QWidget, QStatusBar, QMenuBar
-from sqlite3 import Connection
+from sqlite3 import Connection, Error
+from app.widgets.research_preferences import PreferencesDialog
+from app.data.containers import ResearchPreferences
 from functools import partial
 
 from app.widgets.file_io_widget import FileIOWidget
@@ -44,10 +46,20 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.grace_tab, "Graces")
         self.wiki_tab = WikiWindow(self.db_conn, self.store, self.dispatcher)
         self.tabs.addTab(self.wiki_tab, "Wiki")
-        self.event_editor_tab = EventEditor(self.db_conn, self.controller)
+        self.event_editor_tab = EventEditor(self.controller)
         self.tabs.addTab(self.event_editor_tab, "Events")
 
         self._make_menu()
+        tracker = controller.event_tracker
+        tracker.preferences = controller.settings.get_research_preferences()
+        if tracker.preferences.separate_definitions:
+            try:
+                tracker.definitions.select(tracker.preferences)
+            except (OSError, Error, ValueError) as exc:
+                tracker.definitions.available = False
+                utils.display_alert(f"Separate database unavailable: {exc}\n"
+                                    "Showing main definitions. Submit is disabled until you apply Preferences.")
+            self.event_editor_tab.refresh_definitions()
 
         # 4. Status Bar (To show errors or loading states)
         self.status_bar = QStatusBar()
@@ -89,10 +101,30 @@ class MainWindow(QMainWindow):
         else:   
             self.status_bar.showMessage("Ready. Please select a save file.")
 
-    def _clear_event_info(self):
-        self.event_editor_tab.temp_db_init = False
-        self.event_editor_tab.clear_data()
-        utils.regenerate_temp()
+    def _preferences(self):
+        dialog = PreferencesDialog(self, self.controller.event_tracker.preferences, self._apply_preferences)
+        dialog.exec()
+        dialog.deleteLater()
+
+    def _apply_preferences(self, prefs: ResearchPreferences):
+        tracker = self.controller.event_tracker
+        previous = tracker.preferences
+        changed = (prefs.separate_definitions != previous.separate_definitions or
+                   prefs.separate_definitions and prefs.definitions_path != previous.definitions_path)
+        refresh = changed or not tracker.definitions.available
+        if refresh and self.event_editor_tab.detail_view.has_edits():
+            raise ValueError("Submit or clear the pending definition in Events before switching databases.")
+        if refresh or prefs.separate_definitions:
+            tracker.definitions.select(prefs, create=changed)
+            self.event_editor_tab.refresh_definitions(clear_editor=refresh)
+        tracker.preferences = prefs
+        self.controller.settings.set_research_preferences(prefs)
+
+    def _save_history(self):
+        try:
+            self.controller.event_tracker.save_history()
+        except (Error, OSError) as exc:
+            utils.display_alert(f"Could not save event history: {exc}")
 
     def _make_menu(self):
  
@@ -104,23 +136,11 @@ class MainWindow(QMainWindow):
         self.file_menu.addAction(exit_action)
 
         self.tool_menu = self.menu.addMenu("Tools")
-        event_tracker_toggle = utils.make_action(self, "Toggle event logging", self.controller.settings.set_event_logging)
-        event_tracker_toggle.setCheckable(True)
-        event_tracker_toggle.setChecked(self.controller.settings.get_event_logging())
-        skip_reset_toggle = utils.make_action(self, "Skip reset flags when logging events", self.controller.settings.set_skip_reset_flags)
-        skip_reset_toggle.setCheckable(True)
-        skip_reset_toggle.setChecked(self.controller.settings.get_skip_reset_flags())
-        item_tracker_toggle = utils.make_action(self, "Toggle item logging", self.controller.settings.set_item_logging)
-        item_tracker_toggle.setCheckable(True)
-        item_tracker_toggle.setChecked(self.controller.settings.get_item_logging())
-        event_tracker_save = utils.make_action(self, "Save logged events to database", self.event_editor_tab.save_session_to_temp_db)
-        event_tracker_regen_temp = utils.make_action(self, "Clear all event info", self._clear_event_info)
+        self.tool_menu.addAction(utils.make_action(self, "Preferences\u2026", self._preferences))
+        self.tool_menu.addSeparator()
         self.tool_menu.addAction(utils.make_action(self, "Print all items", self._print_all_items, "Ctrl+P"))
-        self.tool_menu.addAction(event_tracker_toggle)
-        self.tool_menu.addAction(skip_reset_toggle)
-        self.tool_menu.addAction(item_tracker_toggle)
-        self.tool_menu.addAction(event_tracker_save)
-        self.tool_menu.addAction(event_tracker_regen_temp)
+        self.tool_menu.addAction(utils.make_action(self, "Save logged events to database", self._save_history))
+        self.tool_menu.addAction(utils.make_action(self, "Clear event session", self.event_editor_tab.clear_data))
 
         self.setMenuBar(self.menu)
 

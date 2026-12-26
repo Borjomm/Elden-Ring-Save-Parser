@@ -2,6 +2,17 @@ from dataclasses import dataclass, replace
 import os
 
 @dataclass(frozen=True)
+class ResearchPreferences:
+    event_logging: bool = False
+    skip_reset_flags: bool = False
+    item_logging: bool = False
+    capture_screenshots: bool = False
+    screenshot_folder: str = "tmp/screenshots"
+    separate_definitions: bool = False
+    definitions_path: str = ""
+
+
+@dataclass(frozen=True)
 class WikiSettingsContainer:
     root_path: str
     parse_path: str
@@ -41,7 +52,9 @@ class DisplayedDeltaChange:
             yield flag
 
     def __str__(self):
-        s = f"{self.timestamp}: EventDelta Change with {len(self.flags)} flag toggles\nScreenshot: {os.path.abspath(self.screenshot_path)}\n"
+        s = f"{self.timestamp}: EventDelta Change with {len(self.flags)} flag toggles\n"
+        if self.screenshot_path:
+            s += f"Screenshot: {os.path.abspath(self.screenshot_path)}\n"
         s += '\n'.join(f"\t{str(flag)}" for flag in self.flags)
         return s
     

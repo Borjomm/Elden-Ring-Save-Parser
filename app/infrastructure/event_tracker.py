@@ -4,8 +4,10 @@ import json
 from pathlib import Path
 from datetime import datetime
 from app.parser.wrapper import CharacterData
-from app.data.containers import EventDelta, EventFlag, DisplayedDeltaChange, HasItemDelta
-from app.data.consts import REGION_FLAGS, REGION_MAP, ITEM_JSON_PATH
+from app.data.containers import EventDelta, EventFlag, DisplayedDeltaChange, HasItemDelta, ResearchPreferences
+from app.infrastructure.event_definitions import EventDefinitions
+from app.util.db import init_temp_db, save_rows
+from app.data.consts import TEMP_DB_PATH, REGION_FLAGS, REGION_MAP, ITEM_JSON_PATH
 from app.data.inventory_state import get_item_name
 from app.util.utils import make_small_screenshot_and_save
 from PySide6.QtCore import QObject, Signal
@@ -33,11 +35,11 @@ class EventTracker(QObject):
             self.item_dict = {int(k): v for k, v in json.load(f).items()}
 
         self.db_connection = db_connection
-        cursor = self.db_connection.cursor()
-        
-        cursor.execute("SELECT event_id, description, category, tags, event_name FROM event_dictionary")
-        rows = cursor.fetchall()
-        self.flags: dict[int, EventFlag] = {event_id: EventFlag(event_id, description, category, tags, event_name=event_name) for event_id, description, category, tags, event_name in rows}
+        self.definitions = EventDefinitions(db_connection)
+        self.preferences = ResearchPreferences()
+        self.pending: list[DisplayedDeltaChange] = []
+        self.last_capture = 0
+        self.history_initialized = False
         self.new_regions: dict[int, str] = {}
 
     def _region_flag_helper(self, flag: int) -> str:
@@ -72,7 +74,7 @@ class EventTracker(QObject):
         return f"{region_str} | {flag_purpose}"
     
     def get_event_representation(self, flag: int, created_at: int = -1, val: bool | int = False):
-        event_flag = self.flags.get(flag)
+        event_flag = self.definitions.flags.get(flag)
         if event_flag is not None:
             return event_flag.add_temp_info(created_at, val)
         flag_len = get_int_len(flag)
@@ -90,16 +92,27 @@ class EventTracker(QObject):
         return get_int_len(flag) in (8, 10) and self._region_flag_helper(flag % 10000).endswith("(Reset)")
 
     def display_deltas(self, deltas: list[EventDelta]):
-        created_at = int(time.time() * 1000)
-        name = screenshot_name(created_at)
-        path = str(Path("tmp", "screenshots", name))
-        make_small_screenshot_and_save(path)
+        if not deltas:
+            return
+        created_at = max(int(time.time() * 1000), self.last_capture + 1)
+        self.last_capture = created_at
+        path = ""
+        if self.preferences.capture_screenshots:
+            try:
+                image = Path(self.preferences.screenshot_folder).resolve() / screenshot_name(created_at)
+                if not image.exists() and make_small_screenshot_and_save(str(image)):
+                    path = str(image)
+                else:
+                    print(f"Could not save screenshot to {image}")
+            except (OSError, RuntimeError, ValueError) as exc:
+                print(f"Screenshot failed: {exc}")
         flags = []
         for delta in deltas:
             flag = self.get_event_representation(delta.event_id, created_at, delta.val)
             if flag is not None:
                 flags.append(flag)
         change = DisplayedDeltaChange(created_at, path, flags)
+        self.pending.append(change)
         print(change)
         self.new_change_recorded.emit(change)
 
@@ -127,10 +140,19 @@ class EventTracker(QObject):
         for i, item in enumerate(ids):
             print(f"{i+1}. {self.get_item_name(item)}")
 
+    def save_history(self):
+        if not self.pending:
+            return
+        if not self.history_initialized or not Path(TEMP_DB_PATH).exists():
+            init_temp_db(TEMP_DB_PATH)
+            self.history_initialized = True
+        captures = [(batch.timestamp, batch.screenshot_path) for batch in self.pending]
+        events = [(flag.event_id, flag.display_val, flag.description, flag.category, flag.tags, batch.timestamp)
+                  for batch in self.pending for flag in batch]
+        save_rows(TEMP_DB_PATH, captures, events, self.new_regions.items())
+        self.clear_pending()
+        print(f"Session saved: {len(events)} flags logged.")
 
-
-    def receive_flag(self, event_flag: EventFlag):
-        self.flags[event_flag.event_id] = event_flag
-
-        
-
+    def clear_pending(self):
+        self.pending.clear()
+        self.new_regions.clear()

@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlite3 import Connection
+import sqlite3
 from typing import cast
 
 from PySide6.QtWidgets import QWidget, QTreeView, QVBoxLayout, QSplitter, QLineEdit, QLabel, QHBoxLayout, QFormLayout, QPushButton, QSizePolicy, QDialog, QTableWidget, QHeaderView, QAbstractItemView, QTableWidgetItem, QMenu, QApplication, QCheckBox
@@ -8,9 +8,7 @@ from PySide6.QtCore import QModelIndex, QPersistentModelIndex, Qt, QSortFilterPr
 
 from app.core.save_controller import SaveController
 from app.data.containers import EventFlag, DisplayedDeltaChange
-from app.util.db import save_rows, init_temp_db
 from app.util.utils import get_spawn_coordinates, display_alert
-from app.data.consts import TEMP_DB_PATH
 from app.wiki_stuff.wiki_syntax import is_valid_event_name
 
 class StateDetailsDialog(QDialog):
@@ -87,6 +85,10 @@ class AspectRatioLabel(QLabel):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self._pixmap = None
 
+    def clear(self):
+        self._pixmap = None
+        super().clear()
+
     def setPixmap(self, pixmap: QPixmap | QImage):
         self._pixmap = pixmap
         self.update_pixmap()
@@ -141,6 +143,9 @@ class DetailEditor(QWidget):
         main_layout.addLayout(button_layout)
         main_layout.addWidget(self.image_label)
 
+    def has_edits(self):
+        return any(field.isModified() for field in (self.name, self.description, self.category, self.tags))
+
     def toggle_edit(self, val: bool):
         self.id.setEnabled(val)
         self.name.setEnabled(val)
@@ -155,16 +160,18 @@ class DetailEditor(QWidget):
         self.description.setText(event.description)
         self.category.setText(event.category)
         self.tags.setText(event.tags)
-        pixmap = QPixmap(screenshot_path)
-        self.image_label.setPixmap(pixmap)
+        if screenshot_path:
+            pixmap = QPixmap(screenshot_path)
+            if not pixmap.isNull():
+                self.image_label.setPixmap(pixmap)
         self.toggle_edit(True)
 
     def unload(self):
-        self.id.clear()
-        self.name.clear()
-        self.description.clear()
-        self.category.clear()
-        self.tags.clear()
+        self.id.setText("")
+        self.name.setText("")
+        self.description.setText("")
+        self.category.setText("")
+        self.tags.setText("")
         self.image_label.clear()
         self.image_label.setText("No Image Loaded")
         self.toggle_edit(False)
@@ -183,13 +190,10 @@ class DetailEditor(QWidget):
 
 class EventEditor(QWidget):
 
-    def __init__(self, db_connection: Connection, controller: SaveController):
+    def __init__(self, controller: SaveController):
         super().__init__()
-        self.conn = db_connection
-        self.temp_db_path = TEMP_DB_PATH
         self.controller = controller
         self.id_to_items: dict[int, list[QStandardItem]] = {}
-        self.screenshots: dict[int, str] = {}
         self.auto_expand = True
         
         self.splitter = QSplitter(self)
@@ -238,9 +242,6 @@ class EventEditor(QWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(self.splitter)
         self.setLayout(layout)
-        self.temp_db_init = False
-        self.dirty = False
-
 
         self.controller.event_tracker.new_change_recorded.connect(self.add_change_to_view)
         self.tree_view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -285,7 +286,6 @@ class EventEditor(QWidget):
         """Receiver: Triggered whenever a new delta group is captured."""
         
         # 1. Create the Top-Level (Parent) Row for the Screenshot/Timestamp
-        self.screenshots[change.timestamp] = change.screenshot_path
 
         time_str = datetime.fromtimestamp(change.timestamp / 1000).strftime('%H:%M:%S')
         parent_item = QStandardItem(f"Capture @ {time_str} ({len(change)} flags)")
@@ -307,7 +307,6 @@ class EventEditor(QWidget):
             source_index = self.model.indexFromItem(parent_item)
             proxy_index = self.proxy_model.mapFromSource(source_index)
             self.tree_view.expand(proxy_index)
-        self.dirty = True
         scrollbar = self.tree_view.verticalScrollBar()
         at_bottom = scrollbar.value() >= scrollbar.maximum()
         if at_bottom:
@@ -316,50 +315,29 @@ class EventEditor(QWidget):
     def submit_item(self, event: EventFlag) -> bool:
         """Saves the event, returns False if that failed."""
         try:
-            cursor = self.conn.cursor()
-            if event.event_name is not None:
-                owner = cursor.execute("SELECT event_id FROM event_dictionary WHERE event_name = ? AND event_id != ?", (event.event_name, event.event_id)).fetchone()
-                if owner:
-                    display_alert(f'The name "{event.event_name}" is already used by event {owner[0]}.')
-                    return False
-            cursor.execute("""
-                INSERT INTO event_dictionary (
-                    event_id, 
-                    description, 
-                    category, 
-                    tags,
-                    event_name
-                ) VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT (event_id) DO UPDATE SET
-                    description = excluded.description,
-                    category = excluded.category,
-                    tags = excluded.tags,
-                    event_name = excluded.event_name
-            """, (
-                event.event_id, 
-                event.description, 
-                event.category, 
-                event.tags,
-                event.event_name
-            ))
-            self.conn.commit()
-            
-        except Exception as e:
-            self.conn.rollback()
-            print(f"Database error: {e}")
-            display_alert(f"Could not save the event: {e}")
+            self.controller.event_tracker.definitions.submit(event)
+        except (sqlite3.Error, ValueError, OSError) as exc:
+            display_alert(f"Could not save the event: {exc}")
             return False
-        self.controller.event_tracker.flags[event.event_id] = event
-        items = self.id_to_items.get(event.event_id)
-        if not items:
-            return True
-        for item in items:
-            old_event = item.data(Qt.ItemDataRole.UserRole)
-            if isinstance(old_event, EventFlag):
-                event = event.add_temp_info(old_event.screenshot_id, old_event.display_val)
-            item.setData(event, Qt.ItemDataRole.UserRole)
-            item.setText(str(event))
+        self.refresh_definitions()
         return True
+
+    def refresh_definitions(self, *, clear_editor: bool = True):
+        tracker = self.controller.event_tracker
+        for key, items in self.id_to_items.items():
+            definition = tracker.get_event_representation(key)
+            for item in items:
+                old = item.data(Qt.ItemDataRole.UserRole)
+                flag = definition.add_temp_info(old.screenshot_id, old.display_val)
+                item.setData(flag, Qt.ItemDataRole.UserRole)
+                item.setText(str(flag))
+        self._search_for_event(self.live_event_search.text())
+        if clear_editor:
+            self.detail_view.unload()
+        button = self.detail_view.submit_button
+        button.setEnabled(tracker.definitions.available)
+        button.setText("Submit to separate database" if tracker.definitions.path else "Submit")
+        button.setToolTip(str(tracker.definitions.path or tracker.definitions.main_path or ""))
 
     def on_item_double_clicked(self, proxy_index):
         if not proxy_index.isValid():
@@ -401,7 +379,9 @@ class EventEditor(QWidget):
                 action_filter_id = QAction("Filter by event id")
                 action_filter_id.triggered.connect(lambda: self.event_search.setText(str(data.event_id)))
                 menu.addAction(action_filter_id)
-            flags = [data] if isinstance(data, EventFlag) else data.flags
+            flags = [data] if isinstance(data, EventFlag) else [
+                item.child(i).data(Qt.ItemDataRole.UserRole) for i in range(item.rowCount())
+            ]
             action_check_events = QAction("Compare with current events", self)
             action_check_events.triggered.connect(lambda: self._display_compare_events(flags))
             menu.addAction(action_check_events)
@@ -419,70 +399,8 @@ class EventEditor(QWidget):
         self.model.clear()
         self.detail_view.unload()
         self.id_to_items = {}
-        self.screenshots = {}
-        self.temp_db_init = False
-        self.dirty = True
+        self.controller.event_tracker.clear_pending()
 
-
-        
-
-
-    def gather_session_data(self):
-        """Iterates through the UI model to prepare data for the database."""
-        rows_screenshots = []
-        rows_events = []
-        
-        # 1. Iterate through Top-Level items (Captures/Screenshots)
-        for i in range(self.model.rowCount()):
-            parent_item = self.model.item(i)
-            change_data = parent_item.data(Qt.ItemDataRole.UserRole) # DisplayedDeltaChange
-            
-            if not change_data:
-                continue
-                
-            # Add to screenshot list (timestamp, path)
-            rows_screenshots.append((change_data.timestamp, change_data.screenshot_path))
-            
-            # 2. Iterate through children of this Capture (EventFlags)
-            for j in range(parent_item.rowCount()):
-                child_item = parent_item.child(j)
-                flag = child_item.data(Qt.ItemDataRole.UserRole) # EventFlag
-                
-                if flag:
-                    # Prepare row for 'events' table
-                    # (event_id, val, description, category, tags, screenshot_id)
-                    rows_events.append((
-                        flag.event_id,
-                        flag.display_val,
-                        flag.description,
-                        flag.category,
-                        flag.tags,
-                        change_data.timestamp # Use timestamp as the ID link
-                    ))
-                    
-        # 3. Get new regions from the tracker (they are static definitions)
-        rows_regions = [(k, v) for k, v in self.controller.event_tracker.new_regions.items()]
-        
-        return rows_screenshots, rows_events, rows_regions
-
-    def save_session_to_temp_db(self):
-        # 1. Gather data from the UI
-        screenshots, events, regions = self.gather_session_data()
-        
-        if not screenshots:
-            print("Nothing to save.")
-            return
-
-        # 2. Initialize the DB if needed
-        if not self.temp_db_init:
-            init_temp_db(self.temp_db_path)
-            self.temp_db_init = True
-            
-        # 3. Save using your infrastructure function
-        # Note: Using INSERT OR REPLACE is important here so edits overwrite placeholders
-        save_rows(self.temp_db_path, screenshots, events, regions)
-        
-        print(f"Session saved: {len(events)} flags logged.")
 
 class EventProxyModel(QSortFilterProxyModel):
     def __init__(self):

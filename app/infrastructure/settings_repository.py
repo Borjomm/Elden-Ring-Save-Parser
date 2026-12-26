@@ -4,7 +4,7 @@ from PySide6.QtCore import QSettings, QStandardPaths
 
 from app.infrastructure.settings_dialog import WikiSettingsDialog
 from app.data.consts import APP, CREATOR
-from app.data.containers import WikiSettingsContainer
+from app.data.containers import WikiSettingsContainer, ResearchPreferences
 
 class SettingsRepository:
     def __init__(self, org_name: str = CREATOR, app_name: str = APP):
@@ -35,6 +35,26 @@ class SettingsRepository:
                         
         return found_path
     
+    def get_research_preferences(self) -> ResearchPreferences:
+        return ResearchPreferences(
+            event_logging=self.get_event_logging(),
+            skip_reset_flags=self.get_skip_reset_flags(),
+            item_logging=self.get_item_logging(),
+            capture_screenshots=bool(self.settings.value("capture_screenshots", False, type=bool)),
+            screenshot_folder=str(self.settings.value("screenshot_folder", "tmp/screenshots")),
+            separate_definitions=bool(self.settings.value("separate_definitions", False, type=bool)),
+            definitions_path=str(self.settings.value("definitions_path", "")),
+        )
+
+    def set_research_preferences(self, prefs: ResearchPreferences):
+        self.set_event_logging(prefs.event_logging)
+        self.set_skip_reset_flags(prefs.skip_reset_flags)
+        self.set_item_logging(prefs.item_logging)
+        self.settings.setValue("capture_screenshots", prefs.capture_screenshots)
+        self.settings.setValue("screenshot_folder", prefs.screenshot_folder)
+        self.settings.setValue("separate_definitions", prefs.separate_definitions)
+        self.settings.setValue("definitions_path", prefs.definitions_path)
+
     def set_event_logging(self, val: bool):
         self.settings.setValue("event_logging", val)
 

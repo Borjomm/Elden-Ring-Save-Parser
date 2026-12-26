@@ -88,8 +88,11 @@ class EldenApp(QApplication):
         if hasattr(self, "parser"):
             self.parser.close_live()
 
-        if hasattr(self, "window"):
-            self.window.event_editor_tab.save_session_to_temp_db()
+        if hasattr(self, "event_tracker"):
+            try:
+                self.event_tracker.save_history()
+            except (OSError, sqlite3.Error) as exc:
+                print(f"Could not save event history on exit: {exc}")
         
         if hasattr(self, "db_connection"):
             try:

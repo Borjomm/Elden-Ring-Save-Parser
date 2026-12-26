@@ -117,6 +117,24 @@ class ControllerSnapshotTests(unittest.TestCase):
         self.assertIs(self.store.state.previous_character, a)
         self.assertIs(self.store.state.current_character, b)
 
+    def test_disabled_or_fully_filtered_logging_still_dispatches(self):
+        self.store.update_state(data_source=DataSource.SAVE_FILE, current_path="a.sl2",
+                                current_slot=0, current_character=snapshot())
+        events = [EventDelta(10002200, True)]
+        items = [HasItemDelta(101, True)]
+        self.provider.get_event_deltas.return_value = events
+        self.provider.get_item_deltas.return_value = items
+        self.tracker.is_reset_flag.return_value = True
+        for enabled in (False, True):
+            self.controller.settings.get_event_logging.return_value = enabled
+            self.adapter.load_character_save.return_value = snapshot(10002200, items=(101,))
+            self.controller.automatic_parse()
+            self.dispatcher.dispatch_event_deltas.assert_called_once_with(events, items)
+            self.tracker.display_deltas.assert_not_called()
+            self.tracker.display_item_changes.assert_called_once_with(items)
+            self.dispatcher.reset_mock()
+            self.tracker.reset_mock()
+
     def test_first_read_and_menu_transitions_establish_new_baselines(self):
         self.store.update_state(data_source=DataSource.LIVE_MEMORY)
         first = snapshot(GAME_LOADED_FLAG)
