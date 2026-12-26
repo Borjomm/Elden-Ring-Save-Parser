@@ -24,16 +24,9 @@ LIVE_INIT_ERRORS = {
 class ParserAdapter:
     def __init__(self):
         self._lock = threading.RLock()
-        self.parsed = False
-
         self._init_savefile_dll()
         self._init_live_dll()
 
-        self.__temp = CCharacterData()
-        self._present = CCharacterData()
-        self._past = CCharacterData()
-        
-        
     def _init_savefile_dll(self):
         try:
             _parser_lib = ctypes.CDLL(SAVEFILE_DLL_PATH)
@@ -56,8 +49,9 @@ class ParserAdapter:
         self._live_lib.get_deltas_avx.argtypes = [ctypes.POINTER(CEventDelta), ctypes.c_uint32, ctypes.POINTER(ctypes.c_ubyte), ctypes.POINTER(ctypes.c_ubyte), ctypes.c_size_t]
         self._live_lib.get_deltas_avx.restype = ctypes.c_int
 
-    def _update_data_save(self, filepath: str, character_slot: int, header_mode: bool = False) -> None:
-        result = self._update_data_func(ctypes.byref(self.__temp), filepath, character_slot, header_mode)
+    def _read_save(self, filepath: str, character_slot: int, header_mode: bool = False) -> CCharacterData:
+        data = CCharacterData()
+        result = self._update_data_func(ctypes.byref(data), filepath, character_slot, header_mode)
         match result:
             case -1:
                 raise FileLockedError("The file exists but cannot be opened (likely locked by Elden Ring)")
@@ -68,20 +62,19 @@ class ParserAdapter:
             case -4:
                 raise ParserError(f"Save file not found: {filepath}")
             case 0 | 1:
-                return
+                return data
             case _:
                 raise ParserError(f"Unknown C error: {result}")
     
     def load_headers_save(self, filepath: str) -> list[CharacterSelection]:
         with self._lock:
-            self._update_data_save(filepath, 0, True)
-            # Copy the entries: the next load overwrites __temp
-            return [CharacterSelection(CCharacterSelection.from_buffer_copy(entry)) for entry in self.__temp.characterSelection]
+            data = self._read_save(filepath, 0, header_mode=True)
+            # Keep the small headers without retaining the entire character buffer.
+            return [CharacterSelection(CCharacterSelection.from_buffer_copy(entry)) for entry in data.characterSelection]
         
     def load_character_save(self, filepath: str, character_slot: int) -> CharacterData:
         with self._lock:
-            self._update_data_save(filepath, character_slot, False)
-            return self.update_cache(CCharacterData.from_buffer_copy(self.__temp))
+            return CharacterData(self._read_save(filepath, character_slot))
 
     def init_live(self) -> None:
         """Attaches to the game, raises a ParserError if that fails."""
@@ -103,28 +96,17 @@ class ParserAdapter:
         with self._lock:
             self.init_live()
             
-            success = self._live_lib.parse_character_data(ctypes.byref(self.__temp))
-            if success:
-                return self.update_cache(CCharacterData.from_buffer_copy(self.__temp))
-            else:
+            # Live reads only populate part of the structure.
+            data = CCharacterData()
+            if not self._live_lib.parse_character_data(ctypes.byref(data)):
                 self.close_live()
-                raise ParserError(f"Unable to read Elden Ring memory")
+                raise ParserError("Unable to read Elden Ring memory")
+            return CharacterData(data)
 
-    def update_cache(self, new_data: CCharacterData):
-        ctypes.memmove(ctypes.byref(self._past), ctypes.byref(self._present), ctypes.sizeof(CCharacterData))
-        self._present = new_data
-        self.parsed = True
-        return CharacterData(new_data)
-
-    def parse_deltas(self, delta_container: ctypes.Array[CEventDelta], num_deltas: int) -> int:
-        """Returns the size of the delta array"""
-        return self._live_lib.get_deltas_avx(delta_container, num_deltas, self._present.eventFlags, self._past.eventFlags, EVENT_POOL_SIZE)
-
-    def get_present_past_containers(self) -> tuple[CCharacterData, CCharacterData]:
-        if not self.parsed:
-            raise ParserError("Live memory not parsed")
-        return self._present, self._past
-
-
-
-
+    def parse_deltas(
+        self, previous: CharacterData, current: CharacterData, output: ctypes.Array[CEventDelta]
+    ) -> int:
+        """The native comparison takes the current flags first."""
+        return self._live_lib.get_deltas_avx(
+            output, len(output), current._flags, previous._flags, EVENT_POOL_SIZE
+        )

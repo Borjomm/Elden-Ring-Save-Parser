@@ -61,10 +61,7 @@ class SaveController:
 
     def automatic_parse(self, force_major: bool = False):
         state = self.store.state
-
-        if not state.current_character:
-            return
-        
+        previous = state.current_character
         available_characters = state.available_characters
         try:
             if state.data_source == DataSource.LIVE_MEMORY:
@@ -82,28 +79,31 @@ class SaveController:
                 new_status = MemoryViewStatus.MENU
             else:
                 return
-            if major:
-
+            if major or previous is None:
                 self.store.update_state(
                     previous_character=None,
                     current_character=updated_data,
+                    available_characters=available_characters,
                     memory_view_status = new_status,
                     update_type=UpdateType.MAJOR
                 )
             else:
-
-                event_deltas = self.delta_provider.get_event_deltas()
-                item_deltas = self.delta_provider.get_item_deltas()
+                event_deltas = self.delta_provider.get_event_deltas(previous, updated_data)
+                item_deltas = self.delta_provider.get_item_deltas(previous, updated_data)
                 changed = bool(event_deltas or item_deltas)
                 if changed:
                     self.dispatcher.dispatch_event_deltas(event_deltas, item_deltas)
-                    if event_deltas and self.settings.get_event_logging():
-                        self.event_tracker.display_deltas(event_deltas)
+                    if self.settings.get_event_logging():
+                        logged_deltas = event_deltas
+                        if self.settings.get_skip_reset_flags():
+                            logged_deltas = [delta for delta in event_deltas if not self.event_tracker.is_reset_flag(delta.event_id)]
+                        if logged_deltas:
+                            self.event_tracker.display_deltas(logged_deltas)
                     if item_deltas and self.settings.get_item_logging():
                         self.event_tracker.display_item_changes(item_deltas)
                 
                 self.store.update_state(
-                    previous_character=self.store.state.current_character,
+                    previous_character=previous,
                     current_character=updated_data,
                     available_characters=available_characters,
                     update_type=UpdateType.MINOR if changed else UpdateType.NONE

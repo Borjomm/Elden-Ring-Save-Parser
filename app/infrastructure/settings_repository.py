@@ -47,6 +47,12 @@ class SettingsRepository:
     def get_item_logging(self) -> bool:
         return self.settings.value("item_logging", defaultValue=False, type=bool) # pyright: ignore[reportReturnType]
 
+    def set_skip_reset_flags(self, val: bool):
+        self.settings.setValue("skip_reset_flags", val)
+
+    def get_skip_reset_flags(self) -> bool:
+        return self.settings.value("skip_reset_flags", defaultValue=False, type=bool) # pyright: ignore[reportReturnType]
+
     def save_session(self, path: str, slot: int):
         """Saves the current file and slot to registry."""
         self.settings.setValue("most_recent_path", path)

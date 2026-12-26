@@ -6,7 +6,7 @@ from datetime import datetime
 from app.parser.wrapper import CharacterData
 from app.data.containers import EventDelta, EventFlag, DisplayedDeltaChange, HasItemDelta
 from app.data.consts import REGION_FLAGS, REGION_MAP, ITEM_JSON_PATH
-from app.data.inventory_state import extract_item_id_set, get_item_name
+from app.data.inventory_state import get_item_name
 from app.util.utils import make_small_screenshot_and_save
 from PySide6.QtCore import QObject, Signal
 
@@ -85,6 +85,10 @@ class EventTracker(QObject):
                 event_flag = EventFlag(flag, "Unknown flag", "Unknown", "",  created_at, val)
         return event_flag
 
+    def is_reset_flag(self, flag: int) -> bool:
+        """Checks if the game regularly resets this flag. Goes by ID, so it also works for events with a custom description."""
+        return get_int_len(flag) in (8, 10) and self._region_flag_helper(flag % 10000).endswith("(Reset)")
+
     def display_deltas(self, deltas: list[EventDelta]):
         created_at = int(time.time() * 1000)
         name = screenshot_name(created_at)
@@ -118,7 +122,7 @@ class EventTracker(QObject):
         print("\n".join(("Got: " if delta.val else "Lost: ") + self.get_item_name(delta.item_id) for delta in deltas))
 
     def print_all_items(self, character: CharacterData, from_save: bool):
-        ids = extract_item_id_set(character._struct)
+        ids = character.item_ids
         print(f"Printing from {'save' if from_save else 'memory'}:")
         for i, item in enumerate(ids):
             print(f"{i+1}. {self.get_item_name(item)}")

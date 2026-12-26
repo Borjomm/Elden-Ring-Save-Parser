@@ -295,15 +295,17 @@ class InventoryItem:
         return self._struct.quantity
     
 class CharacterData:
+    """A snapshot backed by its own native buffer for the lifetime of this object."""
+
     def __init__(self, c_struct: CCharacterData):
         self._struct = c_struct
-        self._flags = bytes(c_struct.eventFlags)
+        self._flags = c_struct.eventFlags
         self._character_selections = {}
         self._player = None
         self._header = None
         self._ga_items_dict = None
         self._equipped_ga_handles = None
-        self._item_set: set[int] | None = None
+        self._item_set: frozenset[int] | None = None
 
     @property
     def header(self) -> CharacterHeader:
@@ -383,11 +385,11 @@ class CharacterData:
     def has_dlc(self) -> bool:
         return self._struct.dlc != 0
 
-    def has_item(self, item_id: int) -> bool:
-        """Stability: Checks if the player owns the item anywhere (Inv or Storage)."""
+    @property
+    def item_ids(self) -> frozenset[int]:
         if self._item_set is None:
-            self._item_set = extract_item_id_set(self._struct)
-        
-        return item_id in self._item_set
-    
-    
+            self._item_set = frozenset(extract_item_id_set(self._struct))
+        return self._item_set
+
+    def has_item(self, item_id: int) -> bool:
+        return item_id in self.item_ids

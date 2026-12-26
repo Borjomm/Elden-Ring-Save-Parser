@@ -1,35 +1,23 @@
-from app.parser.models import CEventDelta
+from app.data.consts import MAX_DELTAS
 from app.data.containers import EventDelta, HasItemDelta
-from app.data.inventory_state import extract_item_id_set
 from app.parser.adapter import ParserAdapter
+from app.parser.models import CEventDelta
+from app.parser.wrapper import CharacterData
 
-MAX_DELTAS = 10000
 
-
-class DeltaProvider():
-    # This sends the list of offsets to the Controller
+class DeltaProvider:
+    """Compare any two snapshots, independently of the order they were read."""
 
     def __init__(self, lib: ParserAdapter):
-        super().__init__()
         self.lib = lib
-        
-        # Keep the pools in memory to compare against
-        self.deltas = (CEventDelta * MAX_DELTAS)()
-        
-    def get_event_deltas(self):
-        count = self.lib.parse_deltas(self.deltas, MAX_DELTAS)
-        return [EventDelta(self.deltas[i].event_id, self.deltas[i].changed_to) for i in range(count)]
-    
-    def get_item_deltas(self) -> list[HasItemDelta]:
-        # 1. Use the stateless function on both internal buffers
-        present, past = self.lib.get_present_past_containers()
-        present_set = extract_item_id_set(present)
-        past_set = extract_item_id_set(past)
 
-        # 2. Perform set math
-        added = present_set - past_set
-        removed = past_set - present_set
+    def get_event_deltas(self, previous: CharacterData, current: CharacterData) -> list[EventDelta]:
+        output = (CEventDelta * MAX_DELTAS)()
+        count = self.lib.parse_deltas(previous, current, output)
+        return [EventDelta(output[i].event_id, output[i].changed_to) for i in range(count)]
 
-        # 3. Return deltas
-        return [HasItemDelta(eid, True) for eid in added] + \
-            [HasItemDelta(eid, False) for eid in removed]
+    @staticmethod
+    def get_item_deltas(previous: CharacterData, current: CharacterData) -> list[HasItemDelta]:
+        added = current.item_ids - previous.item_ids
+        removed = previous.item_ids - current.item_ids
+        return [HasItemDelta(i, True) for i in added] + [HasItemDelta(i, False) for i in removed]
