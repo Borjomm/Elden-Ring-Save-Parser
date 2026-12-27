@@ -155,7 +155,7 @@ class EventTreeTab(BaseObserverTab):
         removed = False
         for i in range(region_item.rowCount()):
             item = region_item.child(i)
-            if isinstance(item, EventDisplayItem) and self._sync_item(item, data):
+            if isinstance(item, EventDisplayItem) and self._sync_item(item, data) and item.isEnabled():
                 if item.checkState() == Qt.CheckState.Checked: added = True
                 else: removed = True
         region_item.update_count()

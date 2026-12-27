@@ -39,6 +39,8 @@ class EventDisplayItem(ExpandableItem):
         if new_state == self.checkState():
             return
         self.setCheckState(new_state)
+        if not self.isEnabled():
+            return
         parent = self.parent()
         if isinstance(parent, ExpandableItem):
             parent.request_expand()
@@ -68,9 +70,10 @@ class RegionItem(ExpandableItem):
             self._removed = True
 
     def update_count(self):
-        total = self.rowCount()
-        checked = sum(1 for i in range(total) if self.child(i).checkState() == Qt.CheckState.Checked)
-        self.setText(f"{self.region_name} ({checked}/{total})")
+        children = (self.child(i) for i in range(self.rowCount()))
+        available = [item for item in children if isinstance(item, EventDisplayItem) and item.isEnabled()]
+        checked = sum(item.checkState() == Qt.CheckState.Checked for item in available)
+        self.setText(f"{self.region_name} ({checked}/{len(available)})")
 
     def clean(self):
         if not self._added and not self._removed:

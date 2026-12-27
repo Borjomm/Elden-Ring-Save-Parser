@@ -446,6 +446,7 @@ REGION_MAP = {
 605039: "Caelid - East Sellia, Church of the Plague",
 605138: "Caelid - West Radahn Arena",
 605139: "Greyoll's Dragonbarrow - Fort Faroth",
+605146: "Isolated Divine Tower",
 601210: "North Caelid",
 602420: "West Dragonbarrow",
 604840: "Caelid - Deep Siofra Well; Greyoll's Dragonbarrow - Dragonbarrow West",

@@ -1,0 +1,78 @@
+﻿event_id,field,label,location,point_ids,icon_ids,other_conditions
+171,enable,Godrick's Great Rune,Divine Tower of Limgrave,6650,364,enable2 10007034 / disable 191
+172,enable,Radahn's Great Rune,Divine Tower of Caelid,6652,364,enable2 10007034 / disable 192
+173,enable,Morgott's Great Rune,Divine Tower of East Altus,6653,364,enable2 10007034 / disable 193
+174,enable,Rykard's Great Rune,Divine Tower of West Altus,6651,364,enable2 10007034 / disable 194
+175,enable,Mohg's Great Rune,Divine Tower of East Altus,6654,364,enable2 10007034 / disable 195
+176,enable,Malenia's Great Rune,Isolated Divine Tower,6655,364,enable2 10007034 / disable 196
+3369,enable,Castellan Jerren,Witchbane Ruins,27772,5,enable2 1041339255 / disable 3363 / disable2 400401
+3391,enable,Lightseeker Hyetta,Bellum Church,27826,3,enable2 1036499205 / disable 3383 / disable2 400089
+3450,enable,Potentate Diallos,Jarburg,27842,38,enable2 1039449302 / disable 3443 / disable2 400451
+3451,enable,Potentate Diallos,Jarburg,27842,38,enable2 1039449302 / disable 400451
+3465,enable,Sorceress Sellen,Witchbane Ruins,27772,5,enable2 1041339206
+3566,enable,Preceptor Seluvis,Ranni's Rise,27815,17,enable2 1034509305 / disable 3561
+3567,enable,Preceptor Seluvis,Seluvis's Rise,27814,17,enable2 1034509300 / disable 3561
+3568,enable,Preceptor Seluvis,Seluvis's Rise,27814,17,enable2 1034509300 / disable 3561
+3569,enable,Preceptor Seluvis,Seluvis's Rise,27814,17,enable2 1034509300 / disable 400148
+3586,enable,"Kenneth Haight, Limgrave Heir",Fort Haight,27801,18,enable2 1046369205 / disable 3583 / disable2 400220
+3605,enable,Blaidd the Half-Wolf,Mistwood Ruins,27798,5,enable2 1045379206
+3607,enable,Blaidd the Half-Wolf,Forlorn Hound Evergaol,27792,9,enable2 1044349255
+3609,enable,Blaidd the Half-Wolf,Ranni's Rise,27815,17,enable2 1034509205 / disable 3601
+3615,enable,Blaidd the Half-Wolf,Forlorn Hound Evergaol,27792,9,enable2 1044359258
+3617,enable,Blaidd the Half-Wolf,Ranni's Rise,27815,17,enable2 1034509225 / disable 3603 / disable2 400158
+3705,enable,Heartbroken Maiden,Stormhill Shack,27774,6,enable2 1041389406 / disable 3703 / disable2 400209
+3747,enable,Ranni the Witch,Ranni's Rise,27815,17,enable2 1034509400 / disable 3741
+3748,enable,Ranni the Witch,Ranni's Rise,27815,17,enable2 1034509400 / disable 3741
+3766,enable,War Counselor Iji,Ranni's Rise,27815,17,enable2 1034509355 / disable 3761
+3805,enable,Sorcerer Thops,Church of Irith,27840,3,enable2 1039399205 / disable 3803 / disable2 400360
+4187,enable,Millicent,Gowry's Shack,27885,6,enable2 1050389262 / disable 4183
+9417,enable,Starfall Crater,Limgrave - Fort Haight West (Post-Radahn: Meteor Impact),27796,87,disable 1045360500
+400089,disable2,Lightseeker Hyetta,Bellum Church,27826,3,enable 3391 / enable2 1036499205 / disable 3383
+400158,disable2,Blaidd the Half-Wolf,Ranni's Rise,27815,17,enable 3617 / enable2 1034509225 / disable 3603
+400163,disable2,"Yura, Hunter of Bloody Fingers",Second Church of Marika,27856,3,enable 1039529202 / disable 1039529209
+400209,disable2,"Heartbroken Maiden; Miriel, Pastor of Vows",Stormhill Shack; Church of Vows,27774; 27830,6; 3,enable 3705 / enable2 1041389406 / disable 3703; enable 1037469256 / disable 3723
+400220,disable2,"Kenneth Haight, Limgrave Heir",Fort Haight,27801,18,enable 3586 / enable2 1046369205 / disable 3583
+400312,disable2,Sage Gowry,Gowry's Shack,27885,6,enable 1050389202 / disable 4163
+400360,disable2,Sorcerer Thops,Church of Irith,27840,3,enable 3805 / enable2 1039399205 / disable 3803
+400401,disable2,Castellan Jerren,Witchbane Ruins,27772,5,enable 3369 / enable2 1041339255 / disable 3363
+400660,enable,Crimson Seed Talisman +1,"Finger Ruins of Rhia - Northwest, Hanging Bell; Foot of the Jagged Peak - North of Grand Altar East Edge",67000,355,enable2 10007045 / disable 2050407000
+400901,disable2,Nomadic Merchant,Limgrave - Summonwater Village Outskirts (Post-Radahn: Meteor Impact),81443905,80,enable 10007009 / disable 4723
+400902,disable2,Nomadic Merchant,Limgrave - Fort Haight West (Post-Radahn: Meteor Impact),81453600,80,enable 10007009 / disable 4728
+400903,disable2,Nomadic Merchant,Limgrave - Coastal Cave Entrance,81413600,80,enable 10007009 / disable 4733
+400907,disable2,Isolated Merchant,Liurnia of the Lakes - South Raya Lucaria Gate,82354500,80,enable 10007009 / disable 4753
+400908,disable2,Nomadic Merchant,"Liurnia of the Lakes - Southeast Ravine, Lake at Caria Manor Entrance; Bellum Highway - Bellum Church",82364900,80,enable 10007009 / disable 4758
+400911,disable2,Nomadic Merchant,"Mt. Gelmir - Minor Erdtree, Seethewater Cave Entrance",83375405,80,enable 10007009 / disable 4773
+400912,disable2,Nomadic Merchant,Caelid - West Aeonia Swamp,84483805,80,enable 10007009 / disable 4778
+400913,disable2,Nomadic Merchant,Caelid - Southern Aeonia Swamp Bank,84493700,80,enable 10007009 / disable 4783
+400916,disable2,Hermit Merchant,"Mountaintops of the Giants - Ancient Snow Valley Ruins, Stargazers' Ruins",85515620,80,enable 10007009 / disable 4798
+400917,disable2,Abandoned Merchant,Siofra River / Nokron,86120215,80,enable 10007009 / disable 4803
+400918,disable2,Hermit Merchant,Ainsel River / Lake of Rot,86120100,80,enable 10007009 / disable 4808
+400919,disable2,Imprisoned Merchant,Mohgwyn Palace,86120500,80,enable 10007009 / disable 4813
+11057000,disable,Location caption for Erdtree Heal,"Leyndell, Royal/Ashen Capital",18201,359,enable 118 / enable2 10007049
+1034500703,enable,Ranni's Chamber,"Liurnia of the Lakes - Ranni's Rise, Seluvis's Rise",236,365,enable2 10007001 / disable 76247
+1034509205,enable2,Blaidd the Half-Wolf,Ranni's Rise,27815,17,enable 3609 / disable 3601
+1034509225,enable2,Blaidd the Half-Wolf,Ranni's Rise,27815,17,enable 3617 / disable 3603 / disable2 400158
+1034509300,enable2,Preceptor Seluvis,Seluvis's Rise,27814,17,"enable 3567, 3568, 3569 / disable 3561, 400148"
+1034509305,enable2,Preceptor Seluvis,Ranni's Rise,27815,17,enable 3566 / disable 3561
+1034509355,enable2,War Counselor Iji,Ranni's Rise,27815,17,enable 3766 / disable 3761
+1034509400,enable2,Ranni the Witch,Ranni's Rise,27815,17,"enable 3747, 3748 / disable 3741"
+1035449202,enable,White Mask Varré,Rose Church,27821,3,disable 3183 / disable2 400036
+1036499205,enable2,Lightseeker Hyetta,Bellum Church,27826,3,enable 3391 / disable 3383 / disable2 400089
+1037469256,enable,"Miriel, Pastor of Vows",Church of Vows,27830,3,disable 3723 / disable2 400209
+1038509202,enable,Rya the Scout,Grand Lift of Dectus,27851,21,disable 3423
+1038519202,enable,Rya the Scout,Lux Ruins,27852,5,disable 3423
+1039399205,enable2,Sorcerer Thops,Church of Irith,27840,3,enable 3805 / disable 3803 / disable2 400360
+1039449252,enable,Jar-Bairn,Jarburg,27842,38,disable 400460
+1039449302,enable2,Potentate Diallos,Jarburg,27842,38,"enable 3450, 3451 / disable 3443, 400451 / disable2 400451"
+1039529202,enable,"Yura, Hunter of Bloody Fingers",Second Church of Marika,27856,3,disable 1039529209 / disable2 400163
+1041339206,enable2,Sorceress Sellen,Witchbane Ruins,27772,5,enable 3465
+1041339255,enable2,Castellan Jerren,Witchbane Ruins,27772,5,enable 3369 / disable 3363 / disable2 400401
+1041389406,enable2,Heartbroken Maiden,Stormhill Shack,27774,6,enable 3705 / disable 3703 / disable2 400209
+1044349255,enable2,Blaidd the Half-Wolf,Forlorn Hound Evergaol,27792,9,enable 3607
+1044359258,enable2,Blaidd the Half-Wolf,Forlorn Hound Evergaol,27792,9,enable 3615
+1045379206,enable2,Blaidd the Half-Wolf,Mistwood Ruins,27798,5,enable 3605
+1046369205,enable2,"Kenneth Haight, Limgrave Heir",Fort Haight,27801,18,enable 3586 / disable 3583 / disable2 400220
+1050389202,enable,Sage Gowry,Gowry's Shack,27885,6,disable 4163 / disable2 400312
+1050389262,enable2,Millicent,Gowry's Shack,27885,6,enable 4187 / disable 4183
+2051459200,enable,"Count Ymir, High Priest",Cathedral of Manus Metyr,86060,248,
+2051459700,enable,Swordhand of Night Jolán,Cathedral of Manus Metyr,86060,248,
